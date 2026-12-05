@@ -112,6 +112,50 @@ class SortieMode(TriggerTask):
     def load_config(self):
         migrate_game_language_config_file(self)
         super().load_config()
+        try:
+            self._sanitize_card_lists()
+        except Exception:
+            pass
+
+    _CARD_LIST_KEYS = (
+        '出牌优先级',
+        '获得卡牌优先级',
+        '丢弃卡牌优先级',
+        '移除卡牌列表',
+        '复制卡牌列表',
+        '闪光卡牌列表',
+        '卡牌奖励优先级',
+    )
+
+    def _sanitize_card_lists(self):
+        """清理列表里的脏值：纯数字（费用被误存）、数字前缀（如 0节奏）、重复项。"""
+        import re
+
+        changed = False
+        for key in self._CARD_LIST_KEYS:
+            value = self.config.get(key)
+            if not isinstance(value, list):
+                continue
+            cleaned = []
+            for item in value:
+                name = str(item or '').strip()
+                if not name:
+                    continue
+                if re.fullmatch(r'\d+', name):
+                    continue
+                prefix_match = re.match(r'^\d+([^\d].*)$', name)
+                if prefix_match:
+                    stripped = prefix_match.group(1).strip()
+                    if stripped:
+                        name = stripped
+                if name not in cleaned:
+                    cleaned.append(name)
+            if cleaned != list(value):
+                self.config[key] = cleaned
+                changed = True
+        if changed:
+            self.log_info('已清理卡牌优先级列表里的无效项（纯数字/重复）')
+        return changed
 
     def enable(self):
         """开启出击模式时自动禁用卡厄思模式，重置状态并迁移配置。"""
