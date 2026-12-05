@@ -1862,9 +1862,16 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
         y = card.get("y")
         if y is None:
             return True
-        if 0.18 <= y <= 0.86:
+        if 0.08 <= y <= 0.92:
+            task._visible_scroll_tries = 0
             return True
-        amount = -3 if y > 0.86 else 3
+        # 最多尝试滚动 3 次，避免一直滚同一张卡
+        tries = getattr(task, "_visible_scroll_tries", 0) + 1
+        task._visible_scroll_tries = tries
+        if tries > 3:
+            task._visible_scroll_tries = 0
+            return True
+        amount = -3 if y > 0.92 else 3
         task.log_info(
             f"{page}: 卡牌「{card.get('name', '')}」卡面未完整露出(y={y:.3f})，先滚动"
         )
@@ -2142,7 +2149,18 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
         def try_click_remaining():
             nonlocal selected, cards
             progressed = False
-            for name in list(remaining_names):
+            # 优先找刷存档主战员的卡；当前页没有就交给外层继续向下翻页
+            try:
+                _owned = _member_owned_card_names(task) or set()
+            except Exception:
+                _owned = set()
+            ordered_names = sorted(
+                list(remaining_names),
+                key=lambda n: 0
+                if any(m in n or n in m for m in _owned)
+                else 1,
+            )
+            for name in ordered_names:
                 candidate = next(
                     (
                         card for card in cards
@@ -4393,6 +4411,14 @@ def handle_select_card(task: TriggerTask):
         pin_boxes, pin_positions = _strict_pin_scan(task)
         if pin_boxes:
             click_position = pin_positions[0]
+            if not (0.08 <= click_position[1] <= 0.92):
+                amount = -3 if click_position[1] > 0.92 else 3
+                task.log_info(
+                    f"卡牌移除选择: 图钉卡面未完整露出(y={click_position[1]:.3f})，先滚动"
+                )
+                _scroll_card_page(task, 0.251, 0.500, amount, "卡牌移除选择")
+                task.sleep(0.5)
+                return True
             task.log_info(
                 f"卡牌移除选择: 事件删卡检测到图钉（相似度"
                 f"{max(float(b.confidence) for b in pin_boxes):.3f}），删除{click_position}"
@@ -4503,6 +4529,18 @@ def handle_select_card(task: TriggerTask):
             task.sleep(0.5)
             task.all_texts = _simplify_texts(task.ocr())
             target_boxes, target_click_positions = find_target_card(task)
+        first_boxes, first_positions = target_boxes, target_click_positions
+        try:
+            _flash_owned = _member_owned_card_names(task) or set()
+        except Exception:
+            _flash_owned = set()
+        first_is_target = bool(first_boxes) and any(
+            _pin_on_target_member_card(task, box, _flash_owned)
+            for box in first_boxes
+        )
+        if first_boxes and not first_is_target:
+            # 首屏图钉不是刷存档主战员的卡，先向下翻页找主战员的图钉
+            target_boxes, target_click_positions = [], []
         if target_boxes:
             click_position = target_click_positions[0]
             task.log_info(f"卡牌{action}选择: 检测到图钉标记卡牌，优先选择{click_position}")
@@ -4554,6 +4592,16 @@ def handle_select_card(task: TriggerTask):
                     task.log_info(f"卡牌{action}选择: 已滚动到头，停止继续滚动")
                     break
                 last_sig = current_sig
+        if not target_boxes and first_boxes:
+            target_boxes, target_click_positions = first_boxes, first_positions
+            click_position = target_click_positions[0]
+            if 0.08 <= click_position[1] <= 0.92:
+                task.log_info(
+                    f"卡牌{action}选择: 未找到主战员图钉，退回使用首屏图钉{click_position}"
+                )
+                _move_and_click(task, *click_position)
+                task.sleep(0.5)
+                return True
         if action in ("闪光", "灵光"):
             task.all_texts = _simplify_texts(task.ocr())
             skip_box = next(
@@ -4638,39 +4686,8 @@ def handle_select_card(task: TriggerTask):
 
 
 def _direct_remove_by_name(task: TriggerTask, names):
-    """移除页兜底：直接按 OCR 卡名点击目标卡，再点「移除」按钮。"""
-    for name in names:
-        if not name:
-            continue
-        for box in task.all_texts:
-            text = str(box.name or "").strip()
-            if not text or len(text) > 12:
-                continue
-            if not (name in text or text in name):
-                continue
-            cx = (box.x + box.width / 2) / task.width
-            cy = (box.y + box.height / 2) / task.height
-            if not (0.10 <= cx <= 0.95 and 0.10 <= cy <= 0.80):
-                continue
-            task.log_info(
-                f"卡牌移除选择: 按名字直接点选「{name}」（{cx:.3f},{cy:.3f}）"
-            )
-            _move_and_click(task, cx, min(0.80, cy + 0.10))
-            task.sleep(0.6)
-            remove_button = next(
-                (
-                    b for b in task.all_texts
-                    if "移除" in str(b.name)
-                    and (b.x + b.width / 2) / task.width >= 0.72
-                    and (b.y + b.height / 2) / task.height >= 0.85
-                ),
-                None,
-            )
-            if remove_button is not None:
-                task.log_info("卡牌移除选择: 点击「移除」确认")
-                task.click_box(remove_button)
-                task.sleep(0.6)
-            return True
+    """已停用：按名字向下偏移点击容易点到相邻卡（误删音乐开始），
+    改为走 select_card 的列表匹配（带滚动与卡面完整露出检查）。"""
     return False
 
 
@@ -4791,6 +4808,30 @@ def _strict_pin_scan(task: TriggerTask):
     return boxes, positions
 
 
+def _pin_on_target_member_card(task: TriggerTask, pin_box, owned) -> bool:
+    """图钉附近的卡名是否属于刷存档主战员（owned 为空时视为未知，返回 True）。"""
+    if not owned:
+        return True
+    try:
+        cx = (pin_box.x + pin_box.width / 2) / task.width
+        cy = (pin_box.y + pin_box.height / 2) / task.height
+    except Exception:
+        return True
+    for box in task.all_texts:
+        text = str(box.name or "").strip()
+        if not text:
+            continue
+        bx = (box.x + box.width / 2) / task.width
+        by = (box.y + box.height / 2) / task.height
+        if abs(bx - cx) > 0.15:
+            continue
+        if not (-0.05 <= by - cy <= 0.30):
+            continue
+        if any(name in text or text in name for name in owned):
+            return True
+    return False
+
+
 def handle_meditation_flow(task: TriggerTask):
     """冥想选卡页：滚动找图钉；没有图钉就取消；有图钉且信用点/价格满足才确认。"""
     if not getattr(task, "_meditation_pending", False):
@@ -4816,7 +4857,16 @@ def handle_meditation_flow(task: TriggerTask):
         return False
 
     target_boxes, target_click_positions = _raw_pin_scan(task)
-    if not target_boxes:
+    first_boxes, first_positions = target_boxes, target_click_positions
+    try:
+        _med_owned = _member_owned_card_names(task) or set()
+    except Exception:
+        _med_owned = set()
+    first_is_target = bool(target_boxes) and any(
+        _pin_on_target_member_card(task, box, _med_owned) for box in target_boxes
+    )
+    # 首屏图钉不是刷存档主战员的，就先向下翻页找主战员的图钉
+    if not target_boxes or not first_is_target:
         def _med_signature():
             return tuple(
                 sorted(
@@ -4846,6 +4896,10 @@ def handle_meditation_flow(task: TriggerTask):
                 break
             if target_boxes:
                 break
+
+    # 翻页后仍没找到主战员图钉，退回首屏图钉
+    if not target_boxes and first_boxes:
+        target_boxes, target_click_positions = first_boxes, first_positions
 
     if not target_boxes:
         task.log_info("冥想选择：没有带图钉的卡，取消退出")
@@ -6047,6 +6101,13 @@ def handle_rest(task: TriggerTask):
     )
     # 休息区专用提示语：只要出现就直接按休息页处理，避免节点标记漏置导致不休息
     if any("安全区采取的" in str(b.name) for b in task.all_texts):
+        if not flash_or_rest:
+            # 新进入休息页：重置本节点的行动标记
+            if hasattr(task, "node_status") and isinstance(task.node_status, dict):
+                task.node_status["training_done"] = False
+                task.node_status["meditation_skipped"] = False
+                task.node_status["shop_entered"] = False
+                task._removal_attempts = 0
         flash_or_rest = True
         if hasattr(task, "node_status") and isinstance(task.node_status, dict):
             task.node_status["flash_or_rest"] = True
