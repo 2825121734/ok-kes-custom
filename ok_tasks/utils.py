@@ -5243,8 +5243,18 @@ def handle_route_selection(task: TriggerTask):
                 f"当前节点识别={planned_node['node_type']}+{sorted(actual_specials)}"
             )
             if type_matches and specials_match:
-                node = planned_node
-                task.log_info("小地图规划与当前节点识别一致，按规划结果进入")
+                # 小地图规划可能为了后面的商店/休息绕路，导致下一步优先级变低；
+                # 这里以「当前可见节点的路线优先级」为准，规划只作为同优先级时的参考。
+                best_visible = sorted(visible_nodes, key=sort_key)[0]
+                if sort_key(planned_node) > sort_key(best_visible):
+                    task.log_info(
+                        f"小地图规划下一步={planned_node['node_type']}，"
+                        f"优先级低于当前可见最佳={best_visible['node_type']}，按路线优先级选择"
+                    )
+                    node = best_visible
+                else:
+                    node = planned_node
+                    task.log_info("小地图规划与当前节点识别一致，按规划结果进入")
             else:
                 task.log_info(
                     "小地图规划与当前节点识别不一致，"
