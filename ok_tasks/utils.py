@@ -5146,13 +5146,37 @@ def handle_event_task(task: TriggerTask):
         ),
         None,
     )
-    if ask_option is not None and declare_option is not None and third_option is not None:
-        task.log_info(
-            f"三选项同时出现（发问/宣告终局/01010011），按规则选择第三个「{third_option['description']}」"
-        )
-        click_event_option(third_option)
-        task.sleep(1)
-        return True
+    if ask_option is not None and declare_option is not None:
+        # 第三个选项经常因为文本太长/含数字符号而没被识别成事件选项，
+        # 这里直接在整屏 OCR 文本里找 01010011 那个选项并点击。
+        third_box = None
+        if third_option is not None:
+            third_box = None
+        else:
+            third_box = next(
+                (
+                    b for b in task.all_texts
+                    if "01010011" in str(b.name)
+                ),
+                None,
+            )
+        if third_option is not None:
+            task.log_info(
+                f"三选项同时出现（发问/宣告终局/01010011），按规则选择第三个「{third_option['description']}」"
+            )
+            click_event_option(third_option)
+            task.sleep(1)
+            return True
+        if third_box is not None:
+            cx = (third_box.x + third_box.width / 2) / task.width
+            cy = (third_box.y + third_box.height / 2) / task.height
+            task.log_info(
+                f"三选项同时出现（发问/宣告终局/01010011），第三个未被识别为选项，"
+                f"直接点击其文本位置（{cx:.3f},{cy:.3f}）"
+            )
+            _move_and_click(task, cx, min(0.95, cy + 0.05))
+            task.sleep(1)
+            return True
 
     # 「精密加工记忆 / 雕琢记忆」事件：未进入过时优先进入雕琢记忆；进入过且出来后持续选择离开（需两次点击确认）结束事件
     event_status = getattr(task, "node_status", {})
