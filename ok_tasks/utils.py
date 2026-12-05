@@ -2077,14 +2077,17 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
     # 移除：需要删多张但只匹配到一部分时，翻页继续从「移除卡牌列表」里找，不拿别的卡凑数
     # 查找顺序：先从上往下翻，翻到底后再从下往上翻一遍。
     if action == "移除" and cards and selected < count and not strict:
-        remaining_names = [
-            name for name in (card_names or [])
-            if name and not any(
-                card.get("selected")
-                and (name in card["name"] or card["name"] in name)
-                for card in cards
-            )
-        ]
+        # 选完第一张后页面会刷新，重新识别一次拿到最新坐标
+        task.all_texts = _simplify_texts(task.ocr())
+        refreshed = refresh_cards()
+        if refreshed:
+            cards = refreshed
+        # 保留所有列表卡名（含已被选中的同名卡），这样同名卡第二张也能继续选
+        remaining_names = []
+        for name in (card_names or []):
+            name = str(name or "").strip()
+            if name and name not in remaining_names:
+                remaining_names.append(name)
 
         def try_click_remaining():
             nonlocal selected, cards
@@ -4431,9 +4434,20 @@ def handle_select_card(task: TriggerTask):
             return True
         task.log_info(f"卡牌{action}选择: 未检测到图钉标记，翻页继续查找")
         # 闪光页卡牌可能有多页：先往下翻、再往上翻，逐页重新识别图钉
-        found_pin = False
+        def _page_signature():
+            return tuple(
+                sorted(
+                    str(box.name)
+                    for box in task.all_texts
+                    if box.name and len(str(box.name).strip()) >= 2
+                )
+            )
+
+        # 先向下滚到底，再向上滚回顶；每滚一页都重新识别一次图钉
+        # 先向下滚（最多 10 次），再向上滚（最多 10 次）
         for amount, scroll_y in ((3, 0.179), (-3, 0.600)):
-            for _ in range(6):
+            last_sig = _page_signature()
+            for _ in range(10):
                 _scroll_card_page(task, 0.251, scroll_y, amount, f"卡牌{action}选择")
                 task.all_texts = _simplify_texts(task.ocr())
                 target_boxes, target_click_positions = find_target_card(task)
@@ -4445,19 +4459,27 @@ def handle_select_card(task: TriggerTask):
                     _move_and_click(task, *click_position)
                     task.sleep(0.5)
                     return True
+                current_sig = _page_signature()
+                if current_sig == last_sig:
+                    task.log_info(f"卡牌{action}选择: 已滚动到头，停止继续滚动")
+                    break
+                last_sig = current_sig
         if action in ("闪光", "灵光"):
-            cancel_box = next(
+            task.all_texts = _simplify_texts(task.ocr())
+            skip_box = next(
                 (
                     b for b in task.all_texts
-                    if 0.560 <= (b.x + b.width / 2) / task.width <= 0.800
-                    and 0.883 <= (b.y + b.height / 2) / task.height <= 0.983
-                    and "取消" in b.name
+                    if 0.520 <= (b.x + b.width / 2) / task.width <= 0.995
+                    and 0.850 <= (b.y + b.height / 2) / task.height <= 0.999
+                    and ("跳过" in b.name or "取消" in b.name)
                 ),
                 None,
             )
-            if cancel_box is not None:
-                task.log_info(f"卡牌{action}选择: 翻页后仍无图钉，点击「取消」")
-                task.click_box(cancel_box)
+            if skip_box is not None:
+                task.log_info(
+                    f"卡牌{action}选择: 翻页后仍无图钉，点击「{skip_box.name}」"
+                )
+                task.click_box(skip_box)
                 task.sleep(0.5)
                 return True
         if _pin_only_mode(task):
@@ -4560,6 +4582,159 @@ def _direct_remove_by_name(task: TriggerTask, names):
                 task.sleep(0.6)
             return True
     return False
+
+
+def handle_training_flow(task: TriggerTask):
+    """训练流程：确认消耗 → 三选一（有图钉选图钉，没有就跳过并确认）。"""
+    if not getattr(task, "_training_pending", False):
+        return False
+
+    texts = task.all_texts
+    has_confirm_dialog = any("可在3张中立卡牌中选择1张" in str(b.name) for b in texts)
+    if has_confirm_dialog:
+        confirm = next((b for b in texts if "确认" in str(b.name)), None)
+        if confirm is not None:
+            task.log_info("训练确认弹窗：点击「确认」开始三选一")
+            task.click_box(confirm)
+            task.sleep(1.2)
+            return True
+        return False
+
+    reward_page = any(
+        ("请选择" in str(b.name) and "卡牌奖励" in str(b.name)) for b in texts
+    )
+    if reward_page:
+        target_boxes, target_click_positions = find_target_card(task)
+        if target_boxes:
+            click_position = target_click_positions[0]
+            task.log_info(f"训练三选一：检测到图钉，选择{click_position}")
+            _move_and_click(task, *click_position)
+            task.sleep(0.8)
+            task._training_pending = False
+            return True
+        skip_box = next((b for b in texts if "跳过" in str(b.name)), None)
+        if skip_box is not None:
+            task.log_info("训练三选一：没有图钉，点击「跳过」")
+            task.click_box(skip_box)
+            task.sleep(0.8)
+            return True
+        return False
+
+    if any("跳过时" in str(b.name) for b in texts):
+        confirm = next((b for b in texts if "确认" in str(b.name)), None)
+        if confirm is not None:
+            task.log_info("训练跳过确认弹窗：点击「确认」")
+            task.click_box(confirm)
+            task.sleep(1.0)
+            task._training_pending = False
+            return True
+    return False
+
+
+def handle_meditation_flow(task: TriggerTask):
+    """冥想选卡页：滚动找图钉；没有图钉就取消；有图钉且信用点/价格满足才确认。"""
+    if not getattr(task, "_meditation_pending", False):
+        return False
+
+    texts = task.all_texts
+    cancel_box = next(
+        (
+            b for b in texts
+            if ("取消" in str(b.name) or "返回" in str(b.name))
+            and 0.35 <= (b.x + b.width / 2) / task.width <= 0.85
+            and 0.80 <= (b.y + b.height / 2) / task.height <= 1.0
+        ),
+        None,
+    )
+    if cancel_box is not None:
+        has_reflash_confirm = any(
+            "重新闪光" in str(b.name) for b in texts
+        )
+        if not has_reflash_confirm:
+            cancel_box = None
+    if cancel_box is None:
+        return False
+
+    target_boxes, target_click_positions = find_target_card(task)
+    if not target_boxes:
+        for amount, scroll_y in ((3, 0.179), (-3, 0.600)):
+            for _ in range(10):
+                _scroll_card_page(task, 0.251, scroll_y, amount, "冥想选择")
+                task.all_texts = _simplify_texts(task.ocr())
+                target_boxes, target_click_positions = find_target_card(task)
+                if target_boxes:
+                    break
+            if target_boxes:
+                break
+
+    if not target_boxes:
+        task.log_info("冥想选择：没有带图钉的卡，取消退出")
+        task.click_box(cancel_box)
+        task.sleep(0.8)
+        task._meditation_pending = False
+        return True
+
+    current_credit = _get_current_credit(task)
+    try:
+        threshold = int(_get_config_value(task, "多少信用点以上冥想", 300))
+    except (TypeError, ValueError):
+        threshold = 300
+    try:
+        max_price = int(_get_config_value(task, "冥想价格上限", 0) or 0)
+    except (TypeError, ValueError):
+        max_price = 0
+    cost = getattr(task, "_meditation_cost", 0) or 0
+    if current_credit > threshold and (max_price <= 0 or cost <= max_price):
+        confirm_box = next(
+            (
+                b for b in task.all_texts
+                if any(
+                    k in str(b.name)
+                    for k in ("重新闪光", "确定", "确认", "选择", "冥想")
+                )
+                and (b.x + b.width / 2) / task.width >= 0.55
+                and (b.y + b.height / 2) / task.height >= 0.80
+            ),
+            None,
+        )
+        if confirm_box is not None:
+            task.log_info(
+                f"冥想选择：检测到图钉，信用点={current_credit}(阈值{threshold})，"
+                f"费用={cost}(上限{max_price or '不限'})，确认冥想"
+            )
+            task.click_box(confirm_box)
+            task.sleep(0.8)
+            task._meditation_pending = False
+            return True
+
+    task.log_info(
+        f"冥想选择：有图钉但条件不足（信用点={current_credit}，阈值={threshold}，"
+        f"费用={cost}，上限={max_price or '不限'}），取消"
+    )
+    task.click_box(cancel_box)
+    task.sleep(0.8)
+    task._meditation_pending = False
+    return True
+
+
+def handle_flash_effect_choice(task: TriggerTask):
+    """「请决定闪光效果」三选一页面：有图钉选图钉，没有图钉选中间那张。"""
+    box = find_box_at_point(task, 0.500, 0.135)
+    if not (box and "请决定闪光效果" in box.name):
+        return False
+
+    target_boxes, target_click_positions = find_target_card(task)
+    if target_boxes:
+        click_position = target_click_positions[0]
+        task.log_info(f"闪光效果三选一: 检测到图钉，选择{click_position}")
+        _move_and_click(task, *click_position)
+        task.sleep(0.8)
+        return True
+
+    task.log_info("闪光效果三选一: 未检测到图钉，选择中间卡牌")
+    _move_and_click(task, 0.500, 0.560)
+    task.sleep(0.8)
+    return True
 
 
 def handle_copy_card_choice(task: TriggerTask):
@@ -4935,6 +5110,41 @@ def handle_event_task(task: TriggerTask):
         description_y = (top + bottom) / 2
         _move_and_click(task, description_x, description_y)
 
+    # 特例：三个选项同时出现时（向其发问 / 宣告终局将至 / 将01010011宣告01010000），选第三个
+    ask_option = next(
+        (
+            task_info
+            for task_info in tasks_info
+            if "向其发问" in task_info["description"]
+            or "确认信息" in task_info["description"]
+        ),
+        None,
+    )
+    declare_option = next(
+        (
+            task_info
+            for task_info in tasks_info
+            if "宣告终局将至" in task_info["description"]
+        ),
+        None,
+    )
+    third_option = next(
+        (
+            task_info
+            for task_info in tasks_info
+            if "01010011" in task_info["description"]
+            and "移除" in task_info["description"]
+        ),
+        None,
+    )
+    if ask_option is not None and declare_option is not None and third_option is not None:
+        task.log_info(
+            f"三选项同时出现（发问/宣告终局/01010011），按规则选择第三个「{third_option['description']}」"
+        )
+        click_event_option(third_option)
+        task.sleep(1)
+        return True
+
     # 「精密加工记忆 / 雕琢记忆」事件：未进入过时优先进入雕琢记忆；进入过且出来后持续选择离开（需两次点击确认）结束事件
     event_status = getattr(task, "node_status", {})
     if event_status.get("precision_memory_visited"):
@@ -5014,6 +5224,58 @@ def handle_event_task(task: TriggerTask):
             (reward_feature.y + reward_feature.height / 2) / task.height,
         )
         task.sleep(2)
+        return True
+
+    # 特例：森林守护者事件「对提问作出回应 / 请求回归」→ 固定选左边（触发事件）
+    ask_forest = next(
+        (
+            t for t in tasks_info
+            if "对提问作出回应" in t["description"]
+            or "森林的提问" in t["description"]
+        ),
+        None,
+    )
+    request_return = next(
+        (t for t in tasks_info if "请求回归" in t["description"]),
+        None,
+    )
+    if ask_forest is not None and request_return is not None:
+        task.log_info(f"森林守护者事件：选择左边「{ask_forest['description']}」")
+        click_event_option(ask_forest)
+        task.sleep(1)
+        return True
+
+    # 任务优先级优先于「Y坐标最小」规则：命中就直接选
+    early_priority = []
+    for slot in range(1, 4):
+        early_priority.extend(_get_card_list(task, f"装备{slot}号位优先级"))
+    early_priority.extend(_get_card_list(task, "任务优先级"))
+    early_member = str(_get_config_value(task, "刷存档主战员", "") or "").strip()
+    early_choice = None
+    if early_member:
+        member_hits = [t for t in tasks_info if early_member in t["description"]]
+        if len(member_hits) == 1:
+            early_choice = member_hits[0]
+            task.log_info(
+                f"命中刷存档主战员选项「{early_member}」: {early_choice['description']}"
+            )
+    if early_choice is None:
+        for keyword in early_priority:
+            if not keyword:
+                continue
+            hit = next(
+                (t for t in tasks_info if is_subsequence(keyword, t["description"])),
+                None,
+            )
+            if hit is not None:
+                early_choice = hit
+                task.log_info(
+                    f"任务优先级命中「{keyword}」-> 描述: {hit['description']}"
+                )
+                break
+    if early_choice is not None:
+        click_event_option(early_choice)
+        task.sleep(1)
         return True
 
     upper_event_task = next(
@@ -5177,6 +5439,7 @@ def handle_route_selection(task: TriggerTask):
     # 更新节点状态：进入路线选择页面时 flash_or_rest 置为 True
     if hasattr(task, 'node_status'):
         task.node_status['flash_or_rest'] = True
+        task.node_status['training_done'] = False
         task.log_info("检测到路线选择页面，更新 node_status['flash_or_rest']=True")
         # 检查"进入商店"配置，若为 True 则同时更新 shop 状态
         if _get_config_value(task, '进入商店', False):
@@ -5497,6 +5760,20 @@ def handle_rest(task: TriggerTask):
         task.sleep(1)
         return True
 
+    # 有商店的休息区：优先进商店（刷新商品），逛完再判断冥想/休息
+    shop_box = find_box_at_point(task, 0.360, 0.138)
+    if (
+        shop_box
+        and "德朗商店" in shop_box.name
+        and hasattr(task, "node_status")
+        and task.node_status.get("shop", False)
+    ):
+        task.log_info("休息区有德朗商店，优先进入商店（刷新商品/删卡）")
+        task.node_status["shop"] = False
+        task.click_box(shop_box)
+        task.sleep(2)
+        return True
+
     rest_feature = _find_rest_feature(task)
     free_text = _get_region_text(task, (0.154, 0.602, 0.359, 0.847))
     flash_or_rest = (
@@ -5567,8 +5844,7 @@ def handle_rest(task: TriggerTask):
     except (TypeError, ValueError):
         meditation_max_price = 0
     can_meditate = bool(
-        flash_or_rest
-        and meditate_feature
+        meditate_feature
         and meditation_cost is not None
         and has_pending_meditation
         and current_credit > meditation_credit_threshold
@@ -5592,22 +5868,12 @@ def handle_rest(task: TriggerTask):
     else:
         hp_low = hp_percent < rest_hp_threshold
 
-    if can_rest and can_meditate:
-        choose_rest = hp_low
+    # 顺序第 1 步：血量低于阈值先休息回血
+    if can_rest and hp_low:
         task.log_info(
-            f"休息与冥想均可用，当前血量="
-            f"{hp_percent if hp_percent is not False else '未识别'}%，"
-            f"阈值={rest_hp_threshold}%，选择{'休息' if choose_rest else '冥想'}"
+            f"当前血量={hp_percent if hp_percent is not False else '未识别'}%"
+            f"低于阈值{rest_hp_threshold}%，先休息回血"
         )
-    else:
-        choose_rest = can_rest and hp_low
-        if can_rest and not hp_low:
-            task.log_info(
-                f"当前血量={hp_percent}%不低于阈值{rest_hp_threshold}%，不休息回血"
-            )
-
-    if choose_rest:
-        task.log_info("检测到休息界面，点击休息")
         task.move_relative(
             (rest_feature.x + rest_feature.width / 2) / task.width,
             (rest_feature.y + rest_feature.height / 2) / task.height,
@@ -5617,16 +5883,60 @@ def handle_rest(task: TriggerTask):
             return True
         task.node_status['flash_or_rest'] = False
         return True
-
-    if can_meditate:
-        pending_cards = [
-            name for name, pending in meditation_state.items() if pending is True
-        ]
+    if can_rest:
         task.log_info(
-            f"检测到可冥想卡牌{pending_cards}，当前信用点={current_credit}，"
-            f"冥想费用={meditation_cost}，点击冥想"
+            f"当前血量={hp_percent if hp_percent is not False else '未识别'}%"
+            f"不低于阈值{rest_hp_threshold}%，先不休息"
         )
+
+    if meditate_feature is not None and meditation_cost is not None:
+        task.log_info(
+            f"点击冥想进入选卡（费用={meditation_cost}，信用点={current_credit}），"
+            f"进页面后再判断图钉与阈值"
+        )
+        task._meditation_pending = True
+        task._meditation_cost = meditation_cost
         task.click_box(meditate_feature)
+        task.sleep(1.2)
+        return True
+
+    # 顺序第 3 步：训练（有图钉才进，没有就跳过）
+    training_box = next(
+        (
+            box for box in task.all_texts
+            if "训练" in str(box.name)
+            and 0.720 <= (box.x + box.width / 2) / task.width <= 0.995
+            and 0.060 <= (box.y + box.height / 2) / task.height <= 0.330
+        ),
+        None,
+    )
+    training_enabled = bool(_get_config_value(task, "局内是否训练", True))
+    if (
+        training_box is not None
+        and training_enabled
+        and not (
+            hasattr(task, "node_status") and task.node_status.get("training_done", False)
+        )
+    ):
+        if hasattr(task, "node_status"):
+            task.node_status["training_done"] = True
+        cx = (training_box.x + training_box.width / 2) / task.width
+        cy = (training_box.y + training_box.height / 2) / task.height
+        task.log_info(f"休息区检测到「训练」，点击训练（{cx:.3f},{cy:.3f}）")
+        task._training_pending = True
+        _move_and_click(task, min(0.985, cx + 0.035), cy)
+        task.sleep(1.5)
+        return True
+
+
+    # 顺序第 4 步：没有冥想也没有训练可做，默认休息回血
+    if can_rest:
+        task.log_info("没有冥想/训练可做，默认休息回血")
+        task.move_relative(
+            (rest_feature.x + rest_feature.width / 2) / task.width,
+            (rest_feature.y + rest_feature.height / 2) / task.height,
+        )
+        task.click_box(rest_feature)
         if not _wait_for_rest_confirm(task):
             return True
         task.node_status['flash_or_rest'] = False

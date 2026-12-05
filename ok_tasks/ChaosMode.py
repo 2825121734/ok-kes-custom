@@ -116,6 +116,7 @@ class ChaosMode(TriggerTask):
         self.default_config['多少信用点以上冥想'] = 300
         self.default_config['冥想价格上限'] = 199
         self.default_config['休息回血血量阈值'] = 65
+        self.default_config['局内是否训练'] = True
         self.default_config['多少信用点以上在商店删卡'] = 300
         self.default_config['商店删卡价格'] = 100
         self.default_config['商店刷新信用点阈值'] = 300
@@ -235,6 +236,9 @@ class ChaosMode(TriggerTask):
         )
         self.config_description['冥想价格上限'] = (
             "冥想的费用超过该值就不冥想；填 0 表示不限制。"
+        )
+        self.config_description['局内是否训练'] = (
+            "休息区出现免费「训练」时是否执行；训练会给三张中立卡牌并进行三选一。"
         )
         self.config_description['休息回血血量阈值'] = (
             "血量低于该百分比时才使用休息回血；高于该值优先冥想或继续前进。"
@@ -423,11 +427,19 @@ class ChaosMode(TriggerTask):
 
     def _config_order_fix(self):
         """显示顺序：把「卡牌奖励优先级」放到「需要冥想的卡牌」下面。"""
-        if "卡牌奖励优先级" in self.default_config and "需要冥想的卡牌" in self.default_config:
-            order = list(self.default_config.keys())
+        order = list(self.default_config.keys())
+        changed = False
+        if "卡牌奖励优先级" in order and "需要冥想的卡牌" in order:
             order.remove("卡牌奖励优先级")
             target_index = order.index("需要冥想的卡牌") + 1
             order.insert(target_index, "卡牌奖励优先级")
+            changed = True
+        # 「局内是否训练」放到「拉黑命运」下面
+        if "局内是否训练" in order and "拉黑命运" in order:
+            order.remove("局内是否训练")
+            order.insert(order.index("拉黑命运") + 1, "局内是否训练")
+            changed = True
+        if changed:
             self.default_config = {key: self.default_config[key] for key in order}
 
     def load_config(self):

@@ -15,7 +15,7 @@ from utils import (
     handle_leave, handle_next_step, handle_select, handle_rest, handle_view_original, handle_weakness_info,
     handle_close_button,
     handle_card_assign, handle_non_battle_page, handle_minimizemap, handle_held_cards_page, handle_craft,
-    handle_remove, handle_three_choice_card_remove, handle_flash, handle_reflash, handle_grant_flash, handle_copy, handle_convert,
+    handle_remove, handle_three_choice_card_remove, handle_flash, handle_reflash, handle_grant_flash, handle_flash_effect_choice, handle_training_flow, handle_meditation_flow, handle_copy, handle_convert,
     handle_equipment_recast,
     handle_stuck_log, handle_expedition_result,
     is_button_active, is_subsequence, _clean_match,
@@ -2434,6 +2434,7 @@ PAGE_HANDLERS = [
     handle_new_site_icons, #新场地图标：优先识别检索/记忆晶体并依次点击
     handle_save_target_member,
     handle_route_selection,
+    handle_meditation_flow, #冥想选卡（找图钉/信用点判断，优先于闪光处理）
     # handle_stage_clear,
     log_credit,
     log_node_status,
@@ -2457,6 +2458,8 @@ PAGE_HANDLERS = [
     handle_three_choice_card_remove, #三选一卡牌移除页面（低优先级兜底）
     handle_flash, #闪光按钮
     handle_reflash, #重新闪光按钮
+    handle_flash_effect_choice, #闪光效果三选一
+    handle_training_flow, #训练流程（确认/三选一/跳过）
     handle_grant_flash, #赋予闪光按钮
     handle_copy, #复制按钮
     handle_precision_memory_process, #记忆之末精密加工记忆，优先于离开按钮
