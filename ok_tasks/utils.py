@@ -2158,17 +2158,6 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
             return True
         task.log_info(f"{page}: 只选中{selected}/{count}张，未找到「移除」按钮")
 
-    # 闪光/灵光：两个列表都没命中时，兜底选第一张（最左边），不跳过
-    if action in ("灵光", "闪光") and cards:
-        ordered_cards = sorted(cards, key=lambda item: item["x"])
-        first_card = ordered_cards[0]
-        task.log_info(
-            f"{page}: 闪光列表未命中，兜底选择第一张「{first_card['name']}」"
-        )
-        _move_and_click(task, first_card["x"], first_card["y"])
-        task.sleep(0.5)
-        return True
-
     task.all_texts = _simplify_texts(task.ocr())
     action_box = task.box_of_screen(0.424, 0.882, 1.000, 0.999)
     for button_name in ("跳过", "取消"):
@@ -4440,7 +4429,37 @@ def handle_select_card(task: TriggerTask):
             _move_and_click(task, *click_position)
             task.sleep(0.5)
             return True
-        task.log_info(f"卡牌{action}选择: 未检测到图钉标记")
+        task.log_info(f"卡牌{action}选择: 未检测到图钉标记，翻页继续查找")
+        # 闪光页卡牌可能有多页：先往下翻、再往上翻，逐页重新识别图钉
+        found_pin = False
+        for amount, scroll_y in ((3, 0.179), (-3, 0.600)):
+            for _ in range(6):
+                _scroll_card_page(task, 0.251, scroll_y, amount, f"卡牌{action}选择")
+                task.all_texts = _simplify_texts(task.ocr())
+                target_boxes, target_click_positions = find_target_card(task)
+                if target_boxes:
+                    click_position = target_click_positions[0]
+                    task.log_info(
+                        f"卡牌{action}选择: 翻页后检测到图钉标记卡牌，选择{click_position}"
+                    )
+                    _move_and_click(task, *click_position)
+                    task.sleep(0.5)
+                    return True
+        if action in ("闪光", "灵光"):
+            cancel_box = next(
+                (
+                    b for b in task.all_texts
+                    if 0.560 <= (b.x + b.width / 2) / task.width <= 0.800
+                    and 0.883 <= (b.y + b.height / 2) / task.height <= 0.983
+                    and "取消" in b.name
+                ),
+                None,
+            )
+            if cancel_box is not None:
+                task.log_info(f"卡牌{action}选择: 翻页后仍无图钉，点击「取消」")
+                task.click_box(cancel_box)
+                task.sleep(0.5)
+                return True
         if _pin_only_mode(task):
             if action in ("闪光", "灵光"):
                 cards = recognize_cards(task, page=f"卡牌{action}选择页面")
@@ -5543,6 +5562,10 @@ def handle_rest(task: TriggerTask):
         meditation_credit_threshold = int(meditation_credit_threshold)
     except (TypeError, ValueError):
         meditation_credit_threshold = 300
+    try:
+        meditation_max_price = int(_get_config_value(task, "冥想价格上限", 0) or 0)
+    except (TypeError, ValueError):
+        meditation_max_price = 0
     can_meditate = bool(
         flash_or_rest
         and meditate_feature
@@ -5550,12 +5573,13 @@ def handle_rest(task: TriggerTask):
         and has_pending_meditation
         and current_credit > meditation_credit_threshold
         and current_credit > meditation_cost
+        and (meditation_max_price <= 0 or meditation_cost <= meditation_max_price)
     )
     if meditate_feature and meditation_cost is not None and not can_meditate:
         task.log_info(
             f"冥想可用但未执行：待冥想卡={has_pending_meditation}，"
             f"信用点={current_credit}，阈值={meditation_credit_threshold}，"
-            f"冥想费用={meditation_cost}"
+            f"冥想费用={meditation_cost}，价格上限={meditation_max_price or '不限'}"
         )
 
     hp_percent = _get_current_hp_percent(task)
