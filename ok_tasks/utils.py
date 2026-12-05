@@ -2076,7 +2076,7 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
 
     # 移除：需要删多张但只匹配到一部分时，翻页继续从「移除卡牌列表」里找，不拿别的卡凑数
     # 查找顺序：先从上往下翻，翻到底后再从下往上翻一遍。
-    if action == "移除" and cards and selected < count and not strict:
+    if action == "移除" and selected < count and not strict:
         # 选完第一张后页面会刷新，重新识别一次拿到最新坐标
         task.all_texts = _simplify_texts(task.ocr())
         refreshed = refresh_cards()
@@ -2116,25 +2116,33 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
             return progressed
 
         # 1) 从上往下翻
-        for _ in range(6):
+        for _ in range(10):
             if not remaining_names or selected >= count:
                 break
             if try_click_remaining():
                 continue
             _scroll_card_page(task, 0.251, 0.179, -3, page)
-            cards = refresh_cards()
+            cards = refresh_cards() or []
             if not cards:
-                break
+                task.all_texts = _simplify_texts(task.ocr())
+                cards = refresh_cards() or []
+                if not cards:
+                    task.log_info(f"{page}: 向下滚动后暂未识别到卡牌，继续滚动")
+                    continue
         # 2) 再从上往下翻回顶部并继续找（从下往上）
-        for _ in range(6):
+        for _ in range(10):
             if not remaining_names or selected >= count:
                 break
             if try_click_remaining():
                 continue
             _scroll_card_page(task, 0.251, 0.600, 3, page)
-            cards = refresh_cards()
+            cards = refresh_cards() or []
             if not cards:
-                break
+                task.all_texts = _simplify_texts(task.ocr())
+                cards = refresh_cards() or []
+                if not cards:
+                    task.log_info(f"{page}: 向上滚动后暂未识别到卡牌，继续滚动")
+                    continue
         if selected >= count:
             task.log_info(f"{page}: 已选中{selected}/{count}张卡牌")
             return True
@@ -5474,6 +5482,7 @@ def handle_route_selection(task: TriggerTask):
         task.node_status['flash_or_rest'] = True
         task.node_status['training_done'] = False
         task.node_status['meditation_skipped'] = False
+        task.node_status['shop_entered'] = False
         task.log_info("检测到路线选择页面，更新 node_status['flash_or_rest']=True")
         # 检查"进入商店"配置，若为 True 则同时更新 shop 状态
         if _get_config_value(task, '进入商店', False):
@@ -5801,9 +5810,11 @@ def handle_rest(task: TriggerTask):
         and "德朗商店" in shop_box.name
         and hasattr(task, "node_status")
         and task.node_status.get("shop", False)
+        and not task.node_status.get("shop_entered", False)
     ):
-        task.log_info("休息区有德朗商店，优先进入商店（刷新商品/删卡）")
-        task.node_status["shop"] = False
+        task.log_info("休息区有德朗商店，优先进入商店（删卡/刷新/购物）")
+        # 不要清掉 shop 标记：商店内部要靠它判断是否继续买删卡
+        task.node_status["shop_entered"] = True
         task.click_box(shop_box)
         task.sleep(2)
         return True
