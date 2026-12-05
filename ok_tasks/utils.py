@@ -4445,7 +4445,7 @@ def handle_select_card(task: TriggerTask):
 
         # 先向下滚到底，再向上滚回顶；每滚一页都重新识别一次图钉
         # 先向下滚（最多 10 次），再向上滚（最多 10 次）
-        for amount, scroll_y in ((3, 0.179), (-3, 0.600)):
+        for amount, scroll_y in ((-3, 0.179), (3, 0.600)):
             last_sig = _page_signature()
             for _ in range(10):
                 _scroll_card_page(task, 0.251, scroll_y, amount, f"卡牌{action}选择")
