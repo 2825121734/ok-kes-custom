@@ -1991,7 +1991,7 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
             task.log_info(f"{page}: 向下滚动已达到{max_scrolls}次限制")
             break
 
-        _scroll_card_page(task, 0.251, 0.735, -3, page)
+        _scroll_card_page(task, 0.251, 0.735, 3, page)
         down_scrolls += 1
         cards = refresh_cards()
         if not cards:
@@ -2121,7 +2121,7 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
                 break
             if try_click_remaining():
                 continue
-            _scroll_card_page(task, 0.252, 0.179, 3, page)
+            _scroll_card_page(task, 0.251, 0.179, -3, page)
             cards = refresh_cards()
             if not cards:
                 break
@@ -2131,7 +2131,7 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
                 break
             if try_click_remaining():
                 continue
-            _scroll_card_page(task, 0.252, 0.600, -3, page)
+            _scroll_card_page(task, 0.251, 0.600, 3, page)
             cards = refresh_cards()
             if not cards:
                 break
@@ -4657,7 +4657,7 @@ def handle_meditation_flow(task: TriggerTask):
 
     target_boxes, target_click_positions = find_target_card(task)
     if not target_boxes:
-        for amount, scroll_y in ((3, 0.179), (-3, 0.600)):
+        for amount, scroll_y in ((-3, 0.179), (3, 0.600)):
             for _ in range(10):
                 _scroll_card_page(task, 0.251, scroll_y, amount, "冥想选择")
                 task.all_texts = _simplify_texts(task.ocr())
