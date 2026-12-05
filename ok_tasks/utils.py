@@ -5345,6 +5345,12 @@ def handle_rest(task: TriggerTask):
         and current_credit > meditation_credit_threshold
         and current_credit > meditation_cost
     )
+    if meditate_feature and meditation_cost is not None and not can_meditate:
+        task.log_info(
+            f"冥想可用但未执行：待冥想卡={has_pending_meditation}，"
+            f"信用点={current_credit}，阈值={meditation_credit_threshold}，"
+            f"冥想费用={meditation_cost}"
+        )
 
     if can_rest and can_meditate:
         hp_percent = _get_current_hp_percent(task)
@@ -5829,12 +5835,20 @@ def handle_view_original(task: TriggerTask):
     matched_meditation_cards = _matching_meditation_card_names(task, cards)
     if matched_meditation_cards:
         meditation_state = _member_deck_state(task)["冥想"]
-        meditation_completed = chosen_card is None and not target_boxes
         for configured_name in matched_meditation_cards:
-            meditation_state[configured_name] = meditation_completed
+            # 只有这张冥想卡自己被选为闪光目标时才算「无需冥想」；
+            # 选了别的卡（图钉/闪光优先级）时，这张卡仍然需要冥想。
+            flashed_this_card = bool(
+                chosen_card
+                and (
+                    configured_name in chosen_card["name"]
+                    or chosen_card["name"] in configured_name
+                )
+            )
+            meditation_state[configured_name] = not flashed_this_card
             task.log_info(
                 f"冥想卡牌「{configured_name}」状态更新为"
-                f"{'待冥想' if meditation_completed else '无需冥想'}"
+                f"{'无需冥想（已闪光）' if flashed_this_card else '待冥想'}"
             )
 
     if target_boxes:
