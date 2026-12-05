@@ -576,9 +576,13 @@ class ChaosMode(TriggerTask):
             return False
         best_score = 0.0
         best_scale = 1.0
-        for scale in (0.88, 0.94, 1.00, 1.06, 1.12):
-            target_w = max(8, int(template.shape[1] * 0.5 * scale))
-            target_h = max(8, int(template.shape[0] * 0.5 * scale))
+        # 模板按 2560 宽截取；半分辨率匹配时按当前分辨率换算基础缩放，
+        # 这样 1080p(0.75x)、1440p(1.0x)、4K(1.5x) 都能匹配
+        base_scale = 0.5 * (width / 2560.0)
+        for factor in (0.88, 0.94, 1.00, 1.06, 1.12):
+            scale = base_scale * factor
+            target_w = max(8, int(template.shape[1] * scale))
+            target_h = max(8, int(template.shape[0] * scale))
             if target_w >= roi.shape[1] or target_h >= roi.shape[0]:
                 continue
             scaled = cv2.resize(template, (target_w, target_h), interpolation=cv2.INTER_AREA)

@@ -460,7 +460,7 @@ def _multi_scale_target_match(task: TriggerTask, search_box):
     from ok.feature.Box import Box
 
     hits = []
-    for scale in (0.70, 0.80, 0.90, 1.00, 1.15, 1.30, 1.45):
+    for scale in (0.55, 0.65, 0.75, 0.85, 0.95, 1.05, 1.20, 1.35, 1.50, 1.65, 1.80, 1.95):
         size = (
             max(8, int(template.shape[1] * scale)),
             max(8, int(template.shape[0] * scale)),
@@ -525,7 +525,7 @@ def _multi_scale_pin_circle_match(task: TriggerTask, search_box):
         return []
 
     hits = []
-    for scale in (0.80, 0.90, 1.00, 1.10, 1.20, 1.30):
+    for scale in (0.55, 0.65, 0.75, 0.85, 0.95, 1.05, 1.20, 1.35, 1.50, 1.65, 1.80, 1.95):
         size = (
             max(8, int(template.shape[1] * scale)),
             max(8, int(template.shape[0] * scale)),
@@ -590,7 +590,7 @@ def _multi_scale_pin_orange_match(task: TriggerTask, search_box):
         return []
 
     hits = []
-    for scale in (1.0, 1.2, 1.5, 1.8, 2.0):
+    for scale in (0.60, 0.75, 0.90, 1.00, 1.15, 1.30, 1.50, 1.70, 1.90, 2.10):
         size = (
             max(8, int(template.shape[1] * scale)),
             max(8, int(template.shape[0] * scale)),
