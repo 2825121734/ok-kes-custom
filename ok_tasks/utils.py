@@ -2933,14 +2933,61 @@ def _reset_meditation_state(task: TriggerTask):
     _member_deck_state(task)["冥想"] = meditation_state
 
 
+_MEDITATION_MEMBER_MAP = None
+
+
+def _member_owned_card_names(task: TriggerTask):
+    """刷存档主战员拥有的卡名集合（用于只冥想该主战员的卡）。"""
+    global _MEDITATION_MEMBER_MAP
+    member = str(_get_config_value(task, "刷存档主战员", "") or "").strip()
+    if not member:
+        return None
+    try:
+        from member_alias import canonical
+
+        member = canonical(member) or member
+    except Exception:
+        pass
+    if _MEDITATION_MEMBER_MAP is None:
+        mapping = {}
+        try:
+            import sys
+            import os
+
+            tasks_dir = os.path.dirname(os.path.abspath(__file__))
+            if tasks_dir not in sys.path:
+                sys.path.insert(0, tasks_dir)
+            import card_browser
+
+            for card in card_browser.load_cards() or []:
+                char = str(card.get("char") or "").strip()
+                name = str(card.get("name") or "").strip()
+                if char and name:
+                    mapping.setdefault(char, set()).add(name)
+        except Exception:
+            mapping = {}
+        _MEDITATION_MEMBER_MAP = mapping
+    owned = _MEDITATION_MEMBER_MAP.get(member)
+    return owned if owned else None
+
+
 def _matching_meditation_card_names(task: TriggerTask, cards):
-    """返回与识别卡牌名称匹配的冥想配置名称。"""
+    """返回与识别卡牌名称匹配的冥想配置名称（只保留刷存档主战员的卡）。"""
     meditation_state = _member_deck_state(task).get("冥想", {})
     if not isinstance(meditation_state, dict):
         return []
 
+    owned = _member_owned_card_names(task)
     matched_names = []
     for configured_name in meditation_state:
+        if owned is not None:
+            owned_hit = any(
+                (configured_name in name or name in configured_name)
+                and _edit_distance(configured_name, name, max_dist=1)
+                for name in owned
+            )
+            if not owned_hit:
+                continue
         for card in cards:
             recognized_name = str(card.get("name", "")).strip()
             if (
@@ -5325,10 +5372,27 @@ def handle_rest(task: TriggerTask):
         meditation_cost = None
 
     meditation_state = _member_deck_state(task).get("冥想", {})
-    has_pending_meditation = (
-        isinstance(meditation_state, dict)
-        and any(value is True for value in meditation_state.values())
-    )
+    pending_cards = [
+        name for name, pending in (meditation_state or {}).items() if pending is True
+    ] if isinstance(meditation_state, dict) else []
+    if not pending_cards:
+        # 每次到休息点都先看冥想：没有「待冥想」标记时，退回按配置的冥想要列表判断
+        configured_cards = _get_config_value(task, "需要冥想的卡牌", []) or []
+        if not isinstance(configured_cards, (list, tuple)):
+            configured_cards = [configured_cards]
+        owned = _member_owned_card_names(task)
+        for name in configured_cards:
+            name = str(name or "").strip()
+            if not name:
+                continue
+            if owned is not None and not any(
+                (name in owned_name or owned_name in name)
+                and _edit_distance(name, owned_name, max_dist=1)
+                for owned_name in owned
+            ):
+                continue
+            pending_cards.append(name)
+    has_pending_meditation = bool(pending_cards)
     current_credit = _get_current_credit(task)
     meditation_credit_threshold = _get_config_value(
         task, "多少信用点以上冥想", 300,
@@ -5616,6 +5680,33 @@ def handle_shop(task: TriggerTask):
                  if name and (name in item_name or item_name in name)),
                 None,
                 )
+                if not matched_name:
+                    # 商品图标上带图钉（构筑标记）的卡牌：无视优先级直接买
+                    try:
+                        pin_region = task.box_of_screen(
+                            max(0.0, icon_x - 0.070),
+                            max(0.0, icon_y - 0.115),
+                            min(1.0, icon_x + 0.070),
+                            min(1.0, icon_y + 0.050),
+                        )
+                        pin_hits = []
+                        try:
+                            pin_hits = _multi_scale_pin_orange_match(task, pin_region)
+                        except Exception:
+                            pin_hits = []
+                        if not pin_hits:
+                            try:
+                                pin_hits = _multi_scale_pin_circle_match(task, pin_region)
+                            except Exception:
+                                pin_hits = []
+                        if pin_hits:
+                            matched_name = "图钉"
+                            task.log_info(
+                                f"德朗商店: 卡牌「{item_name}」带图钉（相似度"
+                                f"{max(float(b.confidence) for b in pin_hits):.3f}），无视优先级购买"
+                            )
+                    except Exception:
+                        pass
             else:
                 item_key = (index, item_name)
                 if item_key in inspected_items or click_attempts.get(item_key, 0) >= 2:
