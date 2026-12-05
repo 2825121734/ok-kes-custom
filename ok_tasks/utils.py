@@ -1884,14 +1884,28 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
             target = target.strip() if isinstance(target, str) else ""
             if not target:
                 continue
-            for card in cards:
+            matching_cards = [
+                card
+                for card in cards
+                if not card["selected"]
+                and (
+                    target in card["name"].strip()
+                    or card["name"].strip() in target
+                )
+            ]
+            if action == "移除" and matching_cards:
+                owned = _member_owned_card_names(task) or set()
+                if owned:
+                    matching_cards.sort(
+                        key=lambda c: 0
+                        if any(
+                            name in c["name"] or c["name"] in name for name in owned
+                        )
+                        else 1
+                    )
+            for card in matching_cards:
                 if selected >= count:
                     break
-                if card["selected"]:
-                    continue
-                card_name = card["name"].strip()
-                if target not in card_name and card_name not in target:
-                    continue
                 task.log_info(
                     f"{page}: 命中优先级「{target}」，点击目标卡牌「{card['name']}」"
                 )
@@ -4335,13 +4349,11 @@ def handle_select_card(task: TriggerTask):
     )
     # 商店删卡选择：优先按构筑图钉标记删卡；没有图钉时退回「移除卡牌列表」；
     # 两者都没有才跳过并停止本局在商店购买删卡
-    if (
-        action == "移除"
-        and _pin_priority_enabled(task)
-        and getattr(task, "_shop_remove_pending", False)
-    ):
+    if action == "移除" and _pin_priority_enabled(task):
         task._shop_remove_pending = False
-        target_boxes, target_click_positions = find_target_card(task)
+        target_boxes, target_click_positions = _raw_pin_scan(task)
+        if not target_boxes:
+            target_boxes, target_click_positions = find_target_card(task)
         if not target_boxes:
             # 删卡页的图钉可能在动画/淡入后才出现，稍等重认一次
             task.sleep(0.5)
@@ -4349,7 +4361,9 @@ def handle_select_card(task: TriggerTask):
                 task.next_frame()
             except Exception:
                 pass
-            target_boxes, target_click_positions = find_target_card(task)
+            target_boxes, target_click_positions = _raw_pin_scan(task)
+            if not target_boxes:
+                target_boxes, target_click_positions = find_target_card(task)
         if target_boxes:
             click_position = target_click_positions[0]
             task.log_info(f"卡牌移除选择: 检测到构筑图钉标记，删除{click_position}")
