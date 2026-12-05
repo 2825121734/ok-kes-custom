@@ -1780,7 +1780,10 @@ def _scroll_card_page(task: TriggerTask, x, y, amount, page, distance=0.25):
         task.log_info(f"{page}: 在({x:.3f}, {y:.3f}){direction}滚动")
         task.move_relative(x, y)
         task.sleep(0.05)
-        task.scroll_relative(x, y, amount)
+        # 一次滚 3 格，确保长列表也能尽快到底
+        for _ in range(3):
+            task.scroll_relative(x, y, amount)
+            task.sleep(0.06)
         task.sleep(0.5)
 
 
@@ -4506,7 +4509,49 @@ def handle_select_card(task: TriggerTask):
             _move_and_click(task, *click_position)
             task.sleep(0.5)
             return True
-        task.log_info("卡牌复制选择: 未检测到图钉标记，跳过本次复制")
+        task.log_info("卡牌复制选择: 首屏未检测到图钉，先向下翻页查找")
+
+        def _copy_sig():
+            return _frame_signature(task)
+
+        for amount, scroll_y in ((-3, 0.179), (3, 0.600)):
+            last_sig = _copy_sig()
+            for _ in range(30):
+                _scroll_card_page(task, 0.251, scroll_y, amount, "卡牌复制选择")
+                task.all_texts = _simplify_texts(task.ocr())
+                target_boxes, target_click_positions = find_target_card(task)
+                if target_boxes:
+                    break
+                current_sig = _copy_sig()
+                if current_sig == last_sig:
+                    if amount < 0:
+                        for _ in range(2):
+                            _scroll_card_page(
+                                task, 0.251, scroll_y, amount, "卡牌复制选择"
+                            )
+                    break
+                last_sig = current_sig
+            if target_boxes:
+                break
+
+        if target_boxes:
+            click_position = target_click_positions[0]
+            if not (0.08 <= click_position[1] <= 0.92):
+                scroll_amount = -3 if click_position[1] > 0.92 else 3
+                task.log_info(
+                    f"卡牌复制选择: 图钉卡面未完整露出(y={click_position[1]:.3f})，先滚动"
+                )
+                _scroll_card_page(
+                    task, 0.251, 0.500, scroll_amount, "卡牌复制选择"
+                )
+                task.sleep(0.4)
+                return True
+            task.log_info(f"卡牌复制选择: 翻页后检测到图钉，选择{click_position}")
+            _move_and_click(task, *click_position)
+            task.sleep(0.5)
+            return True
+
+        task.log_info("卡牌复制选择: 翻页后仍无图钉，跳过本次复制")
         skip_box = next(
             (
                 b for b in task.all_texts
@@ -4550,13 +4595,7 @@ def handle_select_card(task: TriggerTask):
         task.log_info(f"卡牌{action}选择: 未检测到图钉标记，翻页继续查找")
         # 闪光页卡牌可能有多页：先往下翻、再往上翻，逐页重新识别图钉
         def _page_signature():
-            return tuple(
-                sorted(
-                    str(box.name)
-                    for box in task.all_texts
-                    if box.name and len(str(box.name).strip()) >= 2
-                )
-            )
+            return _frame_signature(task)
 
         # 先向下滚到底，再向上滚回顶；每滚一页都重新识别一次图钉
         # 先向下滚（最多 10 次），再向上滚（最多 10 次）
@@ -4738,6 +4777,29 @@ def handle_training_flow(task: TriggerTask):
     return False
 
 
+def _frame_signature(task: TriggerTask):
+    """用画面缩略图的像素签名判断是否还在滚动（比 OCR 文本可靠）。"""
+    try:
+        # 先刷新一帧，避免拿到滚动前的旧画面导致误判"已到底"
+        try:
+            task.next_frame()
+        except Exception:
+            pass
+        frame = task.frame
+        height, width = frame.shape[:2]
+        crop = frame[
+            int(height * 0.10): int(height * 0.95),
+            int(width * 0.22): int(width * 0.95),
+        ]
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+        small = cv2.resize(gray, (24, 24), interpolation=cv2.INTER_AREA)
+        # 量化，避免轻微动画造成误判
+        quantized = (small // 8).astype("uint8")
+        return quantized.tobytes()
+    except Exception:
+        return None
+
+
 def _raw_pin_scan(task: TriggerTask):
     """整屏扫描图钉（不做目标主战员过滤），返回 (boxes, click_positions)。"""
     region = task.box_of_screen(0.02, 0.06, 0.98, 0.95)
@@ -4868,13 +4930,7 @@ def handle_meditation_flow(task: TriggerTask):
     # 首屏图钉不是刷存档主战员的，就先向下翻页找主战员的图钉
     if not target_boxes or not first_is_target:
         def _med_signature():
-            return tuple(
-                sorted(
-                    str(box.name)
-                    for box in task.all_texts
-                    if box.name and len(str(box.name).strip()) >= 2
-                )
-            )
+            return _frame_signature(task)
 
         for amount, scroll_y in ((-3, 0.179), (3, 0.600)):
             last_sig = _med_signature()
@@ -4963,6 +5019,49 @@ def handle_meditation_flow(task: TriggerTask):
     return True
 
 
+def handle_flash_card_choice3(task: TriggerTask):
+    """闪光三选一（底部显示「闪光：xxx」）：有图钉选图钉，否则选中间，不滚动。"""
+    texts = task.all_texts
+    flash_label = next(
+        (
+            b
+            for b in texts
+            if str(b.name).strip().startswith("闪光：")
+            and (b.y + b.height / 2) / task.height >= 0.80
+        ),
+        None,
+    )
+    if flash_label is None:
+        return False
+
+    pin_boxes, pin_positions = _raw_pin_scan(task)
+    if pin_boxes:
+        click_position = pin_positions[0]
+        task.log_info(
+            f"闪光三选一: 检测到图钉，选择{click_position}"
+        )
+        _move_and_click(task, *click_position)
+        task.sleep(1)
+        return True
+
+    cards = recognize_cards(task, page="闪光三选一")
+    if cards:
+        ordered = sorted(cards, key=lambda item: item["x"])
+        middle = ordered[len(ordered) // 2]
+        task.log_info(
+            f"闪光三选一: 无图钉，选择中间「{middle['name']}」"
+            f"({middle['x']:.3f},{middle['y']:.3f})"
+        )
+        _move_and_click(task, middle["x"], middle["y"])
+        task.sleep(1)
+        return True
+
+    task.log_info("闪光三选一: 无图钉且未识别到卡牌，选择屏幕中央")
+    _move_and_click(task, 0.500, 0.520)
+    task.sleep(1)
+    return True
+
+
 def handle_flash_effect_choice(task: TriggerTask):
     """「请决定闪光效果」三选一页面：有图钉选图钉，没有图钉选中间那张。"""
     box = find_box_at_point(task, 0.500, 0.135)
@@ -5006,13 +5105,7 @@ def handle_copy_card_choice(task: TriggerTask):
     target_boxes, target_click_positions = find_target_card(task)
     if not target_boxes:
         def _copy_signature():
-            return tuple(
-                sorted(
-                    str(box.name)
-                    for box in task.all_texts
-                    if box.name and len(str(box.name).strip()) >= 2
-                )
-            )
+            return _frame_signature(task)
 
         for amount, scroll_y in ((-3, 0.179), (3, 0.600)):
             last_sig = _copy_signature()
@@ -6746,6 +6839,52 @@ def handle_view_original(task: TriggerTask):
             task.log_info(
                 f"卡牌闪光页面：第{attempt + 1}次检测未命中优先级或卡面特效未稳定(平均置信度={avg_conf:.4f})，等待后重试"
             )
+
+    # 当前屏没命中闪光优先级时，向下翻页查找（触底后再向上翻）
+    if chosen_card is None and flash_priority:
+        for amount, scroll_y in ((-3, 0.179), (3, 0.600)):
+            last_sig = None
+            for _ in range(30):
+                _scroll_card_page(task, 0.251, scroll_y, amount, "查看原卡")
+                task.all_texts = _simplify_texts(task.ocr())
+                hit_box = None
+                hit_keyword = None
+                for keyword in flash_priority:
+                    hit_box = next(
+                        (
+                            b
+                            for b in task.all_texts
+                            if is_subsequence(keyword, str(b.name))
+                        ),
+                        None,
+                    )
+                    if hit_box is not None:
+                        hit_keyword = keyword
+                        break
+                if hit_box is not None:
+                    cx = (hit_box.x + hit_box.width / 2) / task.width
+                    cy = (hit_box.y + hit_box.height / 2) / task.height
+                    if not (0.08 <= cy <= 0.92):
+                        scroll_amount = -3 if cy > 0.92 else 3
+                        _scroll_card_page(task, 0.251, 0.500, scroll_amount, "查看原卡")
+                        task.sleep(0.4)
+                        return True
+                    task.log_info(
+                        f"查看原卡: 翻页后命中「{hit_keyword}」，点击({cx:.3f},{cy:.3f})"
+                    )
+                    _move_and_click(task, cx, min(0.90, cy + 0.08))
+                    task.sleep(0.5)
+                    return True
+                current_sig = tuple(
+                    sorted(
+                        str(b.name)
+                        for b in task.all_texts
+                        if b.name and len(str(b.name).strip()) >= 2
+                    )
+                )
+                if current_sig == last_sig:
+                    break
+                last_sig = current_sig
 
     if not cards:
         return False

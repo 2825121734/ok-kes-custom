@@ -15,7 +15,7 @@ from utils import (
     handle_leave, handle_next_step, handle_select, handle_rest, handle_view_original, handle_weakness_info,
     handle_close_button,
     handle_card_assign, handle_non_battle_page, handle_minimizemap, handle_held_cards_page, handle_craft,
-    handle_remove, handle_three_choice_card_remove, handle_flash, handle_reflash, handle_grant_flash, handle_flash_effect_choice, handle_training_flow, handle_meditation_flow, handle_copy, handle_convert,
+    handle_remove, handle_three_choice_card_remove, handle_flash, handle_reflash, handle_grant_flash, handle_flash_effect_choice, handle_flash_card_choice3, handle_training_flow, handle_meditation_flow, handle_copy, handle_convert,
     handle_equipment_recast,
     handle_stuck_log, handle_expedition_result,
     is_button_active, is_subsequence, _clean_match,
@@ -2459,6 +2459,7 @@ PAGE_HANDLERS = [
     handle_flash, #闪光按钮
     handle_reflash, #重新闪光按钮
     handle_flash_effect_choice, #闪光效果三选一
+    handle_flash_card_choice3, #闪光三选一（有图钉选图钉，否则中间）
     handle_training_flow, #训练流程（确认/三选一/跳过）
     handle_grant_flash, #赋予闪光按钮
     handle_copy, #复制按钮
