@@ -4391,6 +4391,9 @@ def handle_select_card(task: TriggerTask):
         # 商店删卡优先删构筑列表里的卡；找不到时允许按原有规则兜底删基础牌/咒术牌
         card_list = _remaining_removal_names(task)
         strict_removal = False
+    if shop_removal and action == "移除" and card_list:
+        if _direct_remove_by_name(task, list(card_list)):
+            return True
     result = select_card(
         task, card_list, count=count, action=action, strict=strict_removal
     )
@@ -4409,6 +4412,43 @@ def handle_select_card(task: TriggerTask):
             task.click_box(skip_box)
             return True
     return result
+
+
+def _direct_remove_by_name(task: TriggerTask, names):
+    """移除页兜底：直接按 OCR 卡名点击目标卡，再点「移除」按钮。"""
+    for name in names:
+        if not name:
+            continue
+        for box in task.all_texts:
+            text = str(box.name or "").strip()
+            if not text or len(text) > 12:
+                continue
+            if not (name in text or text in name):
+                continue
+            cx = (box.x + box.width / 2) / task.width
+            cy = (box.y + box.height / 2) / task.height
+            if not (0.10 <= cx <= 0.95 and 0.10 <= cy <= 0.80):
+                continue
+            task.log_info(
+                f"卡牌移除选择: 按名字直接点选「{name}」（{cx:.3f},{cy:.3f}）"
+            )
+            _move_and_click(task, cx, min(0.80, cy + 0.10))
+            task.sleep(0.6)
+            remove_button = next(
+                (
+                    b for b in task.all_texts
+                    if "移除" in str(b.name)
+                    and (b.x + b.width / 2) / task.width >= 0.72
+                    and (b.y + b.height / 2) / task.height >= 0.85
+                ),
+                None,
+            )
+            if remove_button is not None:
+                task.log_info("卡牌移除选择: 点击「移除」确认")
+                task.click_box(remove_button)
+                task.sleep(0.6)
+            return True
+    return False
 
 
 def handle_copy_card_choice(task: TriggerTask):
