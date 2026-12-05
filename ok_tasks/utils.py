@@ -4258,6 +4258,14 @@ def handle_select_card(task: TriggerTask):
     ):
         task._shop_remove_pending = False
         target_boxes, target_click_positions = find_target_card(task)
+        if not target_boxes:
+            # 删卡页的图钉可能在动画/淡入后才出现，稍等重认一次
+            task.sleep(0.5)
+            try:
+                task.next_frame()
+            except Exception:
+                pass
+            target_boxes, target_click_positions = find_target_card(task)
         if target_boxes:
             click_position = target_click_positions[0]
             task.log_info(f"卡牌移除选择: 检测到构筑图钉标记，删除{click_position}")
