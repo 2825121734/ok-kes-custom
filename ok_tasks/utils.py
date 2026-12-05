@@ -746,8 +746,7 @@ def find_target_card(task: TriggerTask):
             target_boxes = _multi_scale_pin_orange_match(task, search_box)
         except Exception:
             target_boxes = []
-    # 多张卡都有图钉时优先取置信度最高的那个
-    target_boxes = sorted(target_boxes, key=lambda b: b.confidence, reverse=True)
+    # 注意：这里不能再按置信度重排，否则会覆盖「刷存档主战员图钉优先」的顺序
     # 刷存档主战员和其他战员都有图钉时，优先目标主战员那一排
     target_boxes = _prefer_target_member_pins(task, target_boxes)
     click_positions = []
@@ -1858,6 +1857,21 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
         cards = recognize_cards_in_deck(task, page=page)
         return filter_flash_priority_cards(cards)
 
+    def ensure_card_visible(card):
+        """卡面必须在可视区域内（上下不被裁掉）才允许点击。"""
+        y = card.get("y")
+        if y is None:
+            return True
+        if 0.18 <= y <= 0.86:
+            return True
+        amount = -3 if y > 0.86 else 3
+        task.log_info(
+            f"{page}: 卡牌「{card.get('name', '')}」卡面未完整露出(y={y:.3f})，先滚动"
+        )
+        _scroll_card_page(task, 0.252, 0.500, amount, page)
+        task.sleep(0.3)
+        return False
+
     def click_cards(cards, predicate, reason):
         nonlocal selected
         clicked = False
@@ -1866,6 +1880,8 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
                 break
             if card["selected"] or not predicate(card):
                 continue
+            if not ensure_card_visible(card):
+                return True
             task.log_info(f"{page}: {reason}「{card['name']}」")
             _move_and_click(task, card["x"], card["y"])
             task.sleep(0.3)
@@ -1906,6 +1922,8 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
             for card in matching_cards:
                 if selected >= count:
                     break
+                if not ensure_card_visible(card):
+                    return True
                 task.log_info(
                     f"{page}: 命中优先级「{target}」，点击目标卡牌「{card['name']}」"
                 )
@@ -2019,6 +2037,24 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
             return False
 
     if action == "移除" and selected < count and not strict:
+        # 选卡超时保护：长时间选不满就跳过，避免卡死
+        attempts = getattr(task, "_removal_attempts", 0) + 1
+        task._removal_attempts = attempts
+        if attempts > 60:
+            task._removal_attempts = 0
+            skip_box = next(
+                (
+                    b for b in task.all_texts
+                    if "跳过" in str(b.name)
+                    and (b.y + b.height / 2) / task.height >= 0.85
+                ),
+                None,
+            )
+            if skip_box is not None:
+                task.log_info(f"{page}: 选卡超时（{attempts}次未选满），点击跳过")
+                task.click_box(skip_box)
+                task.sleep(1)
+                return True
         bottom_to_top_cards = sorted(
             cards,
             key=lambda card: (card["y"], card["x"]),
@@ -2117,6 +2153,8 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
                 )
                 if candidate is None:
                     continue
+                if not ensure_card_visible(candidate):
+                    return True
                 task.log_info(f"{page}: 命中移除列表「{name}」，点击「{candidate['name']}」")
                 _move_and_click(task, candidate["x"], candidate["y"])
                 task.sleep(0.3)
@@ -2125,6 +2163,7 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
                 selected += 1
                 remaining_names.remove(name)
                 progressed = True
+                task._removal_attempts = 0
                 if selected >= count:
                     break
             return progressed
@@ -4349,11 +4388,27 @@ def handle_select_card(task: TriggerTask):
     )
     # 商店删卡选择：优先按构筑图钉标记删卡；没有图钉时退回「移除卡牌列表」；
     # 两者都没有才跳过并停止本局在商店购买删卡
-    if action == "移除" and _pin_priority_enabled(task):
+    # 事件/活动删卡：检测到图钉就删带图钉的卡（只用橙色/圆形图钉，避免误判）
+    if action == "移除" and not getattr(task, "_shop_remove_pending", False):
+        pin_boxes, pin_positions = _strict_pin_scan(task)
+        if pin_boxes:
+            click_position = pin_positions[0]
+            task.log_info(
+                f"卡牌移除选择: 事件删卡检测到图钉（相似度"
+                f"{max(float(b.confidence) for b in pin_boxes):.3f}），删除{click_position}"
+            )
+            _move_and_click(task, *click_position)
+            task.sleep(0.5)
+            return True
+
+    if (
+        action == "移除"
+        and _pin_priority_enabled(task)
+        and getattr(task, "_shop_remove_pending", False)
+    ):
+        # 只有商店删卡走图钉优先；事件/活动删卡按移除列表，避免误删带图钉的构筑卡
         task._shop_remove_pending = False
-        target_boxes, target_click_positions = _raw_pin_scan(task)
-        if not target_boxes:
-            target_boxes, target_click_positions = find_target_card(task)
+        target_boxes, target_click_positions = find_target_card(task)
         if not target_boxes:
             # 删卡页的图钉可能在动画/淡入后才出现，稍等重认一次
             task.sleep(0.5)
@@ -4475,6 +4530,16 @@ def handle_select_card(task: TriggerTask):
                 target_boxes, target_click_positions = find_target_card(task)
                 if target_boxes:
                     click_position = target_click_positions[0]
+                    if not (0.18 <= click_position[1] <= 0.86):
+                        scroll_amount = -3 if click_position[1] > 0.86 else 3
+                        task.log_info(
+                            f"卡牌{action}选择: 图钉卡面未完整露出(y={click_position[1]:.3f})，先滚动"
+                        )
+                        _scroll_card_page(
+                            task, 0.251, 0.500, scroll_amount, f"卡牌{action}选择"
+                        )
+                        task.all_texts = _simplify_texts(task.ocr())
+                        continue
                     task.log_info(
                         f"卡牌{action}选择: 翻页后检测到图钉标记卡牌，选择{click_position}"
                     )
@@ -4694,6 +4759,38 @@ def _raw_pin_scan(task: TriggerTask):
     return boxes, positions
 
 
+def _strict_pin_scan(task: TriggerTask):
+    """只用橙色圆形/圆形图钉模板扫描（避免费用图标误判），并按主战员过滤。"""
+    region = task.box_of_screen(0.02, 0.06, 0.98, 0.95)
+    boxes = []
+    try:
+        boxes = _multi_scale_pin_orange_match(task, region) or []
+    except Exception:
+        boxes = []
+    if not boxes:
+        try:
+            boxes = _multi_scale_pin_circle_match(task, region) or []
+        except Exception:
+            boxes = []
+    if not boxes:
+        return [], []
+    try:
+        filtered = _prefer_target_member_pins(task, boxes)
+    except Exception:
+        filtered = boxes
+    if filtered:
+        boxes = filtered
+    positions = []
+    for box in boxes:
+        cx = (box.x + box.width / 2) / task.width
+        cy = (box.y + box.height / 2) / task.height
+        if getattr(box, "name", "") == "pin_circle":
+            positions.append((min(1.0, cx + 0.045), min(1.0, cy + 0.105)))
+        else:
+            positions.append((max(0.0, cx - 0.060), min(1.0, cy + 0.160)))
+    return boxes, positions
+
+
 def handle_meditation_flow(task: TriggerTask):
     """冥想选卡页：滚动找图钉；没有图钉就取消；有图钉且信用点/价格满足才确认。"""
     if not getattr(task, "_meditation_pending", False):
@@ -4844,6 +4941,54 @@ def handle_copy_card_choice(task: TriggerTask):
             f"复制卡牌选择: 检测到target卡牌，点击位置{click_position}"
         )
         _move_and_click(task, *click_position)
+        return True
+
+    # 图钉可能延迟出现：先等 0.5 秒重试，再向下/向上翻页查找
+    task.sleep(0.5)
+    task.all_texts = _simplify_texts(task.ocr())
+    target_boxes, target_click_positions = find_target_card(task)
+    if not target_boxes:
+        def _copy_signature():
+            return tuple(
+                sorted(
+                    str(box.name)
+                    for box in task.all_texts
+                    if box.name and len(str(box.name).strip()) >= 2
+                )
+            )
+
+        for amount, scroll_y in ((-3, 0.179), (3, 0.600)):
+            last_sig = _copy_signature()
+            for _ in range(10):
+                _scroll_card_page(task, 0.251, scroll_y, amount, "卡牌复制选择")
+                task.all_texts = _simplify_texts(task.ocr())
+                target_boxes, target_click_positions = find_target_card(task)
+                if target_boxes:
+                    break
+                current_sig = _copy_signature()
+                if current_sig == last_sig:
+                    break
+                last_sig = current_sig
+            if target_boxes:
+                break
+
+    if target_boxes:
+        click_position = target_click_positions[0]
+        if not (0.18 <= click_position[1] <= 0.86):
+            scroll_amount = -3 if click_position[1] > 0.86 else 3
+            task.log_info(
+                f"复制卡牌选择: 图钉卡面未完整露出(y={click_position[1]:.3f})，先滚动"
+            )
+            _scroll_card_page(task, 0.251, 0.500, scroll_amount, "卡牌复制选择")
+            task.all_texts = _simplify_texts(task.ocr())
+            target_boxes, target_click_positions = find_target_card(task)
+            if not target_boxes:
+                target_boxes, target_click_positions = _raw_pin_scan(task)
+            if target_boxes:
+                click_position = target_click_positions[0]
+        task.log_info(f"复制卡牌选择: 翻页后检测到图钉，选择{click_position}")
+        _move_and_click(task, *click_position)
+        task.sleep(0.5)
         return True
 
     task.log_info("复制卡牌选择: 未检测到图钉标记，跳过本次复制")
@@ -5900,6 +6045,11 @@ def handle_rest(task: TriggerTask):
         hasattr(task, 'node_status')
         and task.node_status.get('flash_or_rest', False)
     )
+    # 休息区专用提示语：只要出现就直接按休息页处理，避免节点标记漏置导致不休息
+    if any("安全区采取的" in str(b.name) for b in task.all_texts):
+        flash_or_rest = True
+        if hasattr(task, "node_status") and isinstance(task.node_status, dict):
+            task.node_status["flash_or_rest"] = True
     can_rest = bool(rest_feature and "免费" in free_text and flash_or_rest)
 
     meditation_region = (0.671, 0.433, 0.945, 0.801)
@@ -6014,10 +6164,12 @@ def handle_rest(task: TriggerTask):
         and isinstance(task.node_status, dict)
         and task.node_status.get("meditation_skipped", False)
     )
+    # 信用点连冥想费用都不够时不要点进去，否则会反复点击卡住
     if (
         meditate_feature is not None
         and meditation_cost is not None
         and not meditation_skipped
+        and current_credit > meditation_cost
     ):
         task.log_info(
             f"点击冥想进入选卡（费用={meditation_cost}，信用点={current_credit}），"
