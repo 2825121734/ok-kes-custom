@@ -2116,7 +2116,7 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
             return progressed
 
         # 1) 从上往下翻
-        for _ in range(10):
+        for _ in range(30):
             if not remaining_names or selected >= count:
                 break
             if try_click_remaining():
@@ -2130,7 +2130,7 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
                     task.log_info(f"{page}: 向下滚动后暂未识别到卡牌，继续滚动")
                     continue
         # 2) 再从上往下翻回顶部并继续找（从下往上）
-        for _ in range(10):
+        for _ in range(30):
             if not remaining_names or selected >= count:
                 break
             if try_click_remaining():
@@ -4455,7 +4455,7 @@ def handle_select_card(task: TriggerTask):
         # 先向下滚（最多 10 次），再向上滚（最多 10 次）
         for amount, scroll_y in ((-3, 0.179), (3, 0.600)):
             last_sig = _page_signature()
-            for _ in range(10):
+            for _ in range(30):
                 _scroll_card_page(task, 0.251, scroll_y, amount, f"卡牌{action}选择")
                 task.all_texts = _simplify_texts(task.ocr())
                 target_boxes, target_click_positions = find_target_card(task)
@@ -4469,6 +4469,9 @@ def handle_select_card(task: TriggerTask):
                     return True
                 current_sig = _page_signature()
                 if current_sig == last_sig:
+                    if amount < 0:
+                        for _ in range(2):
+                            _scroll_card_page(task, 0.251, scroll_y, amount, "翻页")
                     task.log_info(f"卡牌{action}选择: 已滚动到头，停止继续滚动")
                     break
                 last_sig = current_sig
@@ -4703,13 +4706,33 @@ def handle_meditation_flow(task: TriggerTask):
 
     target_boxes, target_click_positions = _raw_pin_scan(task)
     if not target_boxes:
+        def _med_signature():
+            return tuple(
+                sorted(
+                    str(box.name)
+                    for box in task.all_texts
+                    if box.name and len(str(box.name).strip()) >= 2
+                )
+            )
+
         for amount, scroll_y in ((-3, 0.179), (3, 0.600)):
-            for _ in range(10):
+            last_sig = _med_signature()
+            for _ in range(30):
                 _scroll_card_page(task, 0.251, scroll_y, amount, "冥想选择")
                 task.all_texts = _simplify_texts(task.ocr())
                 target_boxes, target_click_positions = _raw_pin_scan(task)
                 if target_boxes:
                     break
+                current_sig = _med_signature()
+                if current_sig == last_sig:
+                    if amount < 0:
+                        for _ in range(2):
+                            _scroll_card_page(task, 0.251, scroll_y, amount, "冥想选择")
+                    task.log_info("冥想选择: 已滚动到边缘，停止继续滚动")
+                    break
+                last_sig = current_sig
+            if target_boxes:
+                break
             if target_boxes:
                 break
 
