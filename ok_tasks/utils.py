@@ -4912,6 +4912,9 @@ def handle_meditation_flow(task: TriggerTask):
         return True
 
     current_credit = _get_current_credit(task)
+    if not current_credit:
+        # 选卡页顶部信用点可能读不到，退回进入前记录的数值
+        current_credit = getattr(task, "_meditation_credit", 0) or 0
     try:
         threshold = int(_get_config_value(task, "多少信用点以上冥想", 300))
     except (TypeError, ValueError):
@@ -6238,6 +6241,7 @@ def handle_rest(task: TriggerTask):
         )
         task._meditation_pending = True
         task._meditation_cost = meditation_cost
+        task._meditation_credit = current_credit
         task.click_box(meditate_feature)
         task.sleep(1.2)
         return True
