@@ -66,7 +66,8 @@ def handle_new_site_icons(task: TriggerTask):
     node_index = status.get("node_count", 0)
     search_done = _site_icon_done(task, "search", node_index)
     crystal_done = _site_icon_done(task, "crystal", node_index)
-    if search_done and crystal_done:
+    memory_done = _site_icon_done(task, "memory", node_index)
+    if search_done and crystal_done and memory_done:
         return False
     frame = getattr(task, "frame", None)
     if frame is None:
@@ -77,6 +78,7 @@ def handle_new_site_icons(task: TriggerTask):
     small = cv2.resize(frame, (max(1, width // 4), max(1, height // 4)), interpolation=cv2.INTER_AREA)
     search_score, search_center = (0.0, None) if search_done else _match_site_icon(task, "site_search.png", small)
     crystal_score, crystal_center = (0.0, None) if crystal_done else _match_site_icon(task, "site_crystal.png", small)
+    memory_score, memory_center = (0.0, None) if memory_done else _match_site_icon(task, "site_memory.png", small)
 
     clicked = False
     if search_center is not None:
@@ -101,16 +103,29 @@ def handle_new_site_icons(task: TriggerTask):
         clicked = True
         task.sleep(0.8)
 
+    if memory_center is not None:
+        task.log_info(
+            f"新场地页面: 识别到紫色记忆图标（相似度={memory_score:.3f}），点击交互"
+        )
+        _move_and_click(task, memory_center[0], memory_center[1])
+        _mark_site_icon_done(task, "memory", node_index)
+        clicked = True
+        task.sleep(0.8)
+
     if clicked:
         return True
 
     # 两个都没命中时，输出接近阈值的诊断分数，便于核对模板/分辨率（每8秒最多一次）
-    if not search_done and not crystal_done:
+    if not search_done and not crystal_done and not memory_done:
         now = time.time()
-        if max(search_score, crystal_score) >= 0.55 and now - getattr(task, "_site_icon_diag_at", 0.0) >= 8.0:
+        if (
+            max(search_score, crystal_score, memory_score) >= 0.55
+            and now - getattr(task, "_site_icon_diag_at", 0.0) >= 8.0
+        ):
             task._site_icon_diag_at = now
             task.log_info(
-                f"新场地图标未达阈值(0.72): 检索={search_score:.3f}，记忆晶体={crystal_score:.3f}"
+                f"新场地图标未达阈值(0.72): 检索={search_score:.3f}，"
+                f"记忆晶体={crystal_score:.3f}，记忆图标={memory_score:.3f}"
             )
     return False
 
