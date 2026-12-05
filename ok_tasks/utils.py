@@ -4612,7 +4612,7 @@ def handle_training_flow(task: TriggerTask):
         ("请选择" in str(b.name) and "卡牌奖励" in str(b.name)) for b in texts
     )
     if reward_page:
-        target_boxes, target_click_positions = find_target_card(task)
+        target_boxes, target_click_positions = _raw_pin_scan(task)
         if target_boxes:
             click_position = target_click_positions[0]
             task.log_info(f"训练三选一：检测到图钉，选择{click_position}")
@@ -4639,6 +4639,44 @@ def handle_training_flow(task: TriggerTask):
     return False
 
 
+def _raw_pin_scan(task: TriggerTask):
+    """整屏扫描图钉（不做目标主战员过滤），返回 (boxes, click_positions)。"""
+    region = task.box_of_screen(0.02, 0.06, 0.98, 0.95)
+    boxes = []
+    for matcher in (
+        _multi_scale_target_match,
+        _multi_scale_pin_orange_match,
+        _multi_scale_pin_circle_match,
+    ):
+        try:
+            hits = matcher(task, region) or []
+        except Exception:
+            hits = []
+        if hits:
+            boxes = hits
+            break
+    if boxes:
+        # 整屏扫描后再按刷存档主战员过滤
+        try:
+            filtered = _prefer_target_member_pins(task, boxes)
+        except Exception:
+            filtered = boxes
+        if filtered:
+            boxes = filtered
+    positions = []
+    for box in boxes:
+        cx = (box.x + box.width / 2) / task.width
+        cy = (box.y + box.height / 2) / task.height
+        name = getattr(box, "name", "")
+        if name == "pin_circle":
+            positions.append((min(1.0, cx + 0.045), min(1.0, cy + 0.105)))
+        elif name == "pin_orange":
+            positions.append((max(0.0, cx - 0.060), min(1.0, cy + 0.160)))
+        else:
+            positions.append((max(0.0, cx - 0.0975), min(1.0, cy + 0.246)))
+    return boxes, positions
+
+
 def handle_meditation_flow(task: TriggerTask):
     """冥想选卡页：滚动找图钉；没有图钉就取消；有图钉且信用点/价格满足才确认。"""
     if not getattr(task, "_meditation_pending", False):
@@ -4663,13 +4701,13 @@ def handle_meditation_flow(task: TriggerTask):
     if cancel_box is None:
         return False
 
-    target_boxes, target_click_positions = find_target_card(task)
+    target_boxes, target_click_positions = _raw_pin_scan(task)
     if not target_boxes:
         for amount, scroll_y in ((-3, 0.179), (3, 0.600)):
             for _ in range(10):
                 _scroll_card_page(task, 0.251, scroll_y, amount, "冥想选择")
                 task.all_texts = _simplify_texts(task.ocr())
-                target_boxes, target_click_positions = find_target_card(task)
+                target_boxes, target_click_positions = _raw_pin_scan(task)
                 if target_boxes:
                     break
             if target_boxes:
