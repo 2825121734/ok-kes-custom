@@ -3,6 +3,14 @@
 基于 [baoxin1100/ok-kes](https://github.com/baoxin1100/ok-kes) v1.4.17 的本地定制分支，
 针对《卡厄思梦境》的自动化流程增加了若干功能与修复。
 
+## 下载
+
+- **最新更新包（zip）**：[ok-kes-update.zip](https://github.com/2825121734/ok-kes-custom/releases/download/latest/ok-kes-update.zip)
+- **Release 页面**：[releases/tag/latest](https://github.com/2825121734/ok-kes-custom/releases/tag/latest)
+- **本机下载页**：<http://127.0.0.1:8017/latest.zip>
+
+> 下载后完全退出 ok-kes，解压覆盖到 <安装目录>\data\apps\ok-kes\working\，再启动即可。
+
 ## 主要定制内容
 
 ### 界面与配置
