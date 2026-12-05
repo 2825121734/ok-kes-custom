@@ -413,7 +413,17 @@ class ChaosMode(TriggerTask):
             '队伍从左往右第3位主战员，用于过滤3号位的卡牌列表。'
         )
 
+    def _config_order_fix(self):
+        """显示顺序：把「卡牌奖励优先级」放到「需要冥想的卡牌」下面。"""
+        if "卡牌奖励优先级" in self.default_config and "需要冥想的卡牌" in self.default_config:
+            order = list(self.default_config.keys())
+            order.remove("卡牌奖励优先级")
+            target_index = order.index("需要冥想的卡牌") + 1
+            order.insert(target_index, "卡牌奖励优先级")
+            self.default_config = {key: self.default_config[key] for key in order}
+
     def load_config(self):
+        self._config_order_fix()
         migrate_flash_priority_config_file(self)
         migrate_game_language_config_file(self)
         super().load_config()
