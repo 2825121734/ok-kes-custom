@@ -4672,6 +4672,9 @@ def handle_meditation_flow(task: TriggerTask):
         task.click_box(cancel_box)
         task.sleep(0.8)
         task._meditation_pending = False
+        node_status = getattr(task, "node_status", None)
+        if isinstance(node_status, dict):
+            node_status["meditation_skipped"] = True
         return True
 
     current_credit = _get_current_credit(task)
@@ -4705,6 +4708,9 @@ def handle_meditation_flow(task: TriggerTask):
             task.click_box(confirm_box)
             task.sleep(0.8)
             task._meditation_pending = False
+            node_status = getattr(task, "node_status", None)
+            if isinstance(node_status, dict):
+                node_status["meditation_skipped"] = True
             return True
 
     task.log_info(
@@ -4714,6 +4720,9 @@ def handle_meditation_flow(task: TriggerTask):
     task.click_box(cancel_box)
     task.sleep(0.8)
     task._meditation_pending = False
+    node_status = getattr(task, "node_status", None)
+    if isinstance(node_status, dict):
+        node_status["meditation_skipped"] = True
     return True
 
 
@@ -5440,6 +5449,7 @@ def handle_route_selection(task: TriggerTask):
     if hasattr(task, 'node_status'):
         task.node_status['flash_or_rest'] = True
         task.node_status['training_done'] = False
+        task.node_status['meditation_skipped'] = False
         task.log_info("检测到路线选择页面，更新 node_status['flash_or_rest']=True")
         # 检查"进入商店"配置，若为 True 则同时更新 shop 状态
         if _get_config_value(task, '进入商店', False):
@@ -5889,7 +5899,16 @@ def handle_rest(task: TriggerTask):
             f"不低于阈值{rest_hp_threshold}%，先不休息"
         )
 
-    if meditate_feature is not None and meditation_cost is not None:
+    meditation_skipped = bool(
+        hasattr(task, "node_status")
+        and isinstance(task.node_status, dict)
+        and task.node_status.get("meditation_skipped", False)
+    )
+    if (
+        meditate_feature is not None
+        and meditation_cost is not None
+        and not meditation_skipped
+    ):
         task.log_info(
             f"点击冥想进入选卡（费用={meditation_cost}，信用点={current_credit}），"
             f"进页面后再判断图钉与阈值"
