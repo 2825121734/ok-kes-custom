@@ -2074,6 +2074,90 @@ def select_card(task: TriggerTask, card_names, count=1, action="", strict=False)
             if selected >= count:
                 return True
 
+    # 移除：需要删多张但只匹配到一部分时，翻页继续从「移除卡牌列表」里找，不拿别的卡凑数
+    # 查找顺序：先从上往下翻，翻到底后再从下往上翻一遍。
+    if action == "移除" and cards and selected < count and not strict:
+        remaining_names = [
+            name for name in (card_names or [])
+            if name and not any(
+                card.get("selected")
+                and (name in card["name"] or card["name"] in name)
+                for card in cards
+            )
+        ]
+
+        def try_click_remaining():
+            nonlocal selected, cards
+            progressed = False
+            for name in list(remaining_names):
+                candidate = next(
+                    (
+                        card for card in cards
+                        if not card.get("selected")
+                        and (name in card["name"] or card["name"] in name)
+                    ),
+                    None,
+                )
+                if candidate is None:
+                    continue
+                task.log_info(f"{page}: 命中移除列表「{name}」，点击「{candidate['name']}」")
+                _move_and_click(task, candidate["x"], candidate["y"])
+                task.sleep(0.3)
+                candidate["selected"] = True
+                record_pending_removal(candidate["name"])
+                selected += 1
+                remaining_names.remove(name)
+                progressed = True
+                if selected >= count:
+                    break
+            return progressed
+
+        # 1) 从上往下翻
+        for _ in range(6):
+            if not remaining_names or selected >= count:
+                break
+            if try_click_remaining():
+                continue
+            _scroll_card_page(task, 0.252, 0.179, 3, page)
+            cards = refresh_cards()
+            if not cards:
+                break
+        # 2) 再从上往下翻回顶部并继续找（从下往上）
+        for _ in range(6):
+            if not remaining_names or selected >= count:
+                break
+            if try_click_remaining():
+                continue
+            _scroll_card_page(task, 0.252, 0.600, -3, page)
+            cards = refresh_cards()
+            if not cards:
+                break
+        if selected >= count:
+            task.log_info(f"{page}: 已选中{selected}/{count}张卡牌")
+            return True
+
+    # 移除：上下都翻完仍不够时，不取消——直接按已选中的卡确认删除
+    if action == "移除" and selected > 0 and not strict:
+        task.all_texts = _simplify_texts(task.ocr())
+        confirm_box = task.box_of_screen(0.424, 0.882, 1.000, 0.999)
+        remove_button = next(
+            (
+                box for box in task.all_texts
+                if "移除" in box.name
+                and confirm_box.x <= box.x + box.width / 2 <= confirm_box.x + confirm_box.width
+                and confirm_box.y <= box.y + box.height / 2 <= confirm_box.y + confirm_box.height
+            ),
+            None,
+        )
+        if remove_button is not None:
+            task.log_info(
+                f"{page}: 只选中{selected}/{count}张（列表卡不足），直接点「移除」删除已选中的卡"
+            )
+            task.click_box(remove_button)
+            task.sleep(0.5)
+            return True
+        task.log_info(f"{page}: 只选中{selected}/{count}张，未找到「移除」按钮")
+
     # 闪光/灵光：两个列表都没命中时，兜底选第一张（最左边），不跳过
     if action in ("灵光", "闪光") and cards:
         ordered_cards = sorted(cards, key=lambda item: item["x"])
