@@ -265,8 +265,19 @@ class ItemPickerDialog(QDialog):
         self._cards = []
         columns = 7
         visible = list(self._entries[: self._visible_limit])
+        visible_names = {name for name, _ in visible}
+        # 已选卡牌即使不在当前页/不在筛选结果里，也要显示并置顶，方便查看和取消
+        path_map = dict(self._entries_all)
+        for name in self.selected:
+            if name in visible_names:
+                continue
+            visible.append((name, path_map.get(name, "")))
+            visible_names.add(name)
         for name in self._unknown:
+            if name in visible_names:
+                continue
             visible.append((name, ""))
+            visible_names.add(name)
         for name, path in visible:
             card = ItemCard(name, path, name in self.selected, self._toggle)
             self.grid.addWidget(card, 0, 0)
