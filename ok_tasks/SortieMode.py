@@ -43,6 +43,10 @@ class SortieMode(TriggerTask):
         self.default_config["进入商店"] = False
         self.default_config["商店刷新信用点阈值"] = 300
         self.default_config["优先移除基础牌"] = True
+        self.default_config["从右往左出牌"] = True
+        self.default_config["出牌策略"] = "优先级模式"
+        self.default_config["评分血量权重"] = 0.3
+        self.default_config["出牌延迟"] = 0.5
         self.default_config["几轮后停止(0为不停止)"] = 0
         self.default_config["卡牌奖励优先级"] = ["梦之边境", "装备包"]
         self.default_config["丢弃卡牌优先级"] = ["展开极光", "极光剑", "凝聚极光"]
@@ -105,6 +109,25 @@ class SortieMode(TriggerTask):
         ):
             self.config_type[member_key] = {'type': 'item_select', 'kind': 'member'}
         self.config_description['游戏语言'] = "国际服请设置为繁体中文"
+        self.config_type['出牌策略'] = {
+            'type': 'drop_down',
+            'options': ['优先级模式', '评分模式(仿金平糖)'],
+        }
+        self.config_description['出牌策略'] = (
+            "优先级模式：按「出牌优先级」列表出牌（原有逻辑）。"
+            "评分模式：仿金平糖助手，按卡牌得分出牌——生成/召唤类优先，其次伤害，"
+            "治疗/防御按血量加权，选 EP 够的最高分卡。"
+        )
+        self.config_description['出牌延迟'] = (
+            "每次出牌时按键后/确认后的等待秒数，默认 0.5。网络或动画慢时可调大到 0.8~1.0。"
+        )
+        self.config_description['评分血量权重'] = (
+            "评分模式下治疗/防御卡的加成系数：血量越低加成越高（0.3 表示满血时无加成、残血最多 +30%）。"
+        )
+        self.config_description['从右往左出牌'] = (
+            "兜底出牌时的按键顺序：是=从右往左（手牌数→1），否=从左往右（1→手牌数）。"
+            "出牌优先级命中的卡不受影响。"
+        )
         self.config_description['商店刷新信用点阈值'] = (
             "德朗商店免费刷新次数用完后，仅当信用点大于该值且足够支付刷新价格时才付费刷新。"
         )

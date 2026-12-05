@@ -73,130 +73,357 @@ def _is_card_name(name):
     return True
 
 
+_CIRCLED_DIGITS = str.maketrans(
+    "①②③④⑤⑥⑦⑧⑨⑩❶❷❸❹❺❻❼❽❾❿⓵⓶⓷⓸⓹⓺⓻⓼⓽⓾０１２３４５６７８９",
+    "1234567890123456789012345678900123456789",
+)
+
+
+def _parse_card_name_cost(text):
+    """把 OCR 文本拆成 (卡名, 费用)；费用可能粘在卡名前面，如「2王之威压」。"""
+    value = str(text or "").strip().translate(_CIRCLED_DIGITS)
+    if not value:
+        return "", None
+    match = re.match(r"^(\d{1,2})[.、,:：\s]*(.+)$", value)
+    if match:
+        name = match.group(2).strip()
+        if len(name) >= 2:
+            return name, int(match.group(1))
+    return value, None
+
+
+_CARD_TYPE_LABELS = {
+    "技能", "攻击", "基础攻击", "状态异常", "诅咒", "强化", "保留",
+    "唯一", "先导", "开幕", "终结", "召唤", "法术", "防御", "增益",
+}
+
+
 def _hand_card_names(task: TriggerTask):
-    """读取手牌区域内的卡牌名，排除按键和类型标签文本。"""
-    x1, y1, x2, y2 = 0.159, 0.683, 0.836, 0.831
+    """读取手牌区域的卡牌名，并把粘在前面的费用拆出来。"""
+    x1, y1, x2, y2 = 0.12, 0.72, 0.90, 0.94
 
-    # 打印所有文本及其坐标，帮助判断手牌区域过滤问题
-    task.log_info(f"_hand_card_names 区域: cx=[{x1}, {x2}], cy=[{y1}, {y2}]")
-    for b in task.all_texts:
-        cx = (b.x + b.width / 2) / task.width
-        cy = (b.y + b.height / 2) / task.height
-        in_region = x1 <= cx <= x2 and y1 <= cy <= y2
-        has_key = _card_key(b.name)
-        name_len = len(b.name.strip())
-        task.log_info(f"  OCR: 「{b.name}」 cx={cx:.4f} cy={cy:.4f} in_region={in_region} has_key={has_key} len={name_len}")
-
-    boxes = [b for b in task.all_texts
-             if x1 <= (b.x + b.width / 2) / task.width <= x2
-             and y1 <= (b.y + b.height / 2) / task.height <= y2]
-    result = [b for b in boxes
-              if not _card_key(b.name)
-              and len(b.name.strip()) > 1
-              and _is_card_name(b.name)]
-    task.log_info(f"_hand_card_names 区域共{len(boxes)}个文本，过滤后剩{len(result)}个: {[b.name for b in result]}")
+    boxes = [
+        b
+        for b in task.all_texts
+        if x1 <= (b.x + b.width / 2) / task.width <= x2
+        and y1 <= (b.y + b.height / 2) / task.height <= y2
+    ]
+    result = []
+    for box in boxes:
+        name, cost = _parse_card_name_cost(box.name)
+        name = name.strip()
+        if not name or len(name) < 2:
+            continue
+        if name in _CARD_TYPE_LABELS or not _is_card_name(name):
+            continue
+        try:
+            box.card_cost = cost
+            box.name = name
+        except Exception:
+            continue
+        result.append(box)
+    task.log_info(
+        f"_hand_card_names 区域共{len(boxes)}个文本，过滤后剩{len(result)}个: "
+        f"{[(b.name, getattr(b, 'card_cost', None)) for b in result]}"
+    )
     return result
 
 
-def _hand_cards(task: TriggerTask):
-    """识别手牌，返回按位置排序的卡牌名与按键列表，按键缺失时根据手牌数和间距推断。"""
-    # 按键：包含数字的
-    keys = [(b.x / task.width, b.y / task.height, _card_key(b.name)) for b in task.all_texts if _card_key(b.name)]
-    keys.sort(key=lambda x: x[0])
+_CARD_COST_MAP = None
 
-    # 卡牌名
+
+def _card_cost_map():
+    """从 deck_code_catalog.json 建立「卡名(基础名) → 费用」映射，只加载一次。"""
+    global _CARD_COST_MAP
+    if _CARD_COST_MAP is not None:
+        return _CARD_COST_MAP
+    import json
+    import os
+
+    mapping = {}
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deck_code_catalog.json")
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        for card in (data.get("cards") or {}).values():
+            name = str(card.get("name") or "").strip()
+            cost = str(card.get("cost") or "").strip()
+            if not name or not cost.isdigit():
+                continue
+            key = _normalize_card_name(name)
+            if key and key not in mapping:
+                mapping[key] = int(cost)
+    except Exception:
+        mapping = {}
+    _CARD_COST_MAP = mapping
+    return mapping
+
+
+def _lookup_card_cost(name):
+    """按卡名查费用；OCR 错一个字时用编辑距离兜底。"""
+    mapping = _card_cost_map()
+    if not mapping:
+        return None
+    key = _normalize_card_name(name)
+    if not key:
+        return None
+    if key in mapping:
+        return mapping[key]
+    if len(key) >= 3:
+        for candidate, cost in mapping.items():
+            if abs(len(candidate) - len(key)) <= 1 and _edit_distance(candidate, key) <= 1:
+                return cost
+    return None
+
+
+def _hand_card_cost(task: TriggerTask, name_box):
+    """读取卡牌左上角的费用数字（兼容 ②/２/2 等写法，找不到返回 None）。"""
+    nx = name_box.x / task.width
+    ny = name_box.y / task.height
+    candidates = []
+    for box in task.all_texts:
+        text = str(box.name or "").strip().translate(_CIRCLED_DIGITS)
+        digits = "".join(ch for ch in text if ch.isdigit())
+        if not digits or len(digits) > 2:
+            continue
+        cx = (box.x + box.width / 2) / task.width
+        cy = (box.y + box.height / 2) / task.height
+        if not (-0.07 <= cx - nx <= 0.03):
+            continue
+        if not (-0.13 <= cy - ny <= 0.005):
+            continue
+        candidates.append((abs(cx - nx) + abs(cy - ny), int(digits)))
+    if not candidates:
+        return None
+    candidates.sort()
+    return candidates[0][1]
+
+
+def _read_ep(task: TriggerTask):
+    """读取当前 EP 数值（左侧 EP 面板）。"""
+    for box in task.all_texts:
+        cx = (box.x + box.width / 2) / task.width
+        cy = (box.y + box.height / 2) / task.height
+        if not (0.00 <= cx <= 0.09 and 0.66 <= cy <= 0.78):
+            continue
+        digits = "".join(
+            ch for ch in str(box.name or "").translate(_CIRCLED_DIGITS) if ch.isdigit()
+        )
+        if digits:
+            return int(digits)
+    return None
+
+
+def _normalize_card_name(name):
+    """卡名归一化：去空格/标点/括号内容，用于优先级匹配。"""
+    value = str(name or "").strip()
+    for separator in ("（", "("):
+        if separator in value:
+            value = value.split(separator)[0]
+    for separator in ("：", ":"):
+        if separator in value:
+            value = value.split(separator)[0]
+    value = re.sub(r"[\s·・\-—_/\\|]", "", value)
+    return value
+
+
+def _match_priority_card(cards, priority_names):
+    """按出牌优先级找手牌，返回 (优先级名, 卡牌)。
+
+    匹配顺序：完全同名 → 归一化同名 → 互相包含 → 编辑距离≤1。
+    """
+    if not cards or not priority_names:
+        return None, None
+    normalized = [(_normalize_card_name(card["name"]), card) for card in cards]
+    for pri_name in priority_names:
+        target = _normalize_card_name(pri_name)
+        if not target:
+            continue
+        for norm_name, card in normalized:
+            if norm_name == target:
+                return pri_name, card
+        for norm_name, card in normalized:
+            if target in norm_name or norm_name in target:
+                return pri_name, card
+        if len(target) >= 3:
+            for norm_name, card in normalized:
+                if abs(len(norm_name) - len(target)) <= 1 and _edit_distance(norm_name, target) <= 1:
+                    return pri_name, card
+    return None, None
+
+
+def _hand_cards(task: TriggerTask):
+    """识别手牌：卡名、费用、按键（按从左到右的位置 1..N，第10张为 0）。"""
     card_names = _hand_card_names(task)
     card_names.sort(key=lambda b: b.x)
 
-    # 读取手牌数
-    hand_count = _read_hand_count(task)
-
-    # 配对：每个卡牌匹配其左上方最近的未使用按键
-    used_keys = set()
     cards = []
-    for name_box in card_names:
-        cx = name_box.x / task.width
-        left_x = (name_box.x) / task.width  # 使用左边缘坐标，避免文本长度影响间距判断
-        cy = name_box.y / task.height
-
-        candidates = []
-        for kx, ky, k in keys:
-            if k in used_keys:
-                continue
-            # 垂直：按键在卡牌名上方 0.03~0.06
-            if not (cy - 0.06 <= ky <= cy - 0.03):
-                continue
-            # 水平：按键在卡牌名左方，距离不超过 0.025
-            if not (cx - 0.025 <= kx <= cx + 0.01):
-                continue
-            candidates.append((kx, ky, k))
-
-        if candidates:
-            best = min(candidates, key=lambda x: cx - x[0])
-            used_keys.add(best[2])
-            cards.append({"name": name_box.name, "key": best[2], "x": cx, "left_x": left_x})
-        else:
-            cards.append({"name": name_box.name, "key": None, "x": cx, "left_x": left_x})
-
-    # 推断缺失的按键：用最小相邻间距作为 expected_spacing 进行插值
-    # 以最近的前一张已有按键的卡牌为基准推算，避免累积误差
-    if len(cards) >= 2:
-        sorted_cards = sorted(enumerate(cards), key=lambda x: x[1]["left_x"])
-        # 计算相邻卡牌 left_x 的最小间距
-        min_spacing = float('inf')
-        for i in range(len(sorted_cards) - 1):
-            spacing = sorted_cards[i + 1][1]["left_x"] - sorted_cards[i][1]["left_x"]
-            if spacing < min_spacing:
-                min_spacing = spacing
-        expected_spacing = max(0.055, min_spacing)  # 从0.055和最小间距中取最大值，防止除零
-        task.log_info(f"_hand_cards: 最小间距={min_spacing:.4f}")
-        # 确保最左边的卡牌有按键，如果没有则分配1
-        if sorted_cards[0][1]["key"] is None:
-            sorted_cards[0][1]["key"] = "1"
-            task.log_info(f"_hand_cards: 卡牌「{sorted_cards[0][1]['name']}」 left_x={sorted_cards[0][1]['left_x']:.4f} → 最左卡牌分配按键1")
-        for i in range(1, len(sorted_cards)):
-            idx, c = sorted_cards[i]
-            if c["key"] is None:
-                # 向前查找最近一张已有按键的卡牌
-                for j in range(i - 1, -1, -1):
-                    prev_idx, prev_c = sorted_cards[j]
-                    if prev_c["key"] is not None:
-                        offset = (c["left_x"] - prev_c["left_x"]) / expected_spacing
-                        approx_key = int(prev_c["key"]) + round(offset)
-                        if 1 <= approx_key <= 9:
-                            c["key"] = str(approx_key)
-                            task.log_info(f"_hand_cards: 卡牌「{c['name']}」 left_x={c['left_x']:.4f} 基于「{prev_c['name']}」(key={prev_c['key']}) offset={offset:.2f} → {c['key']}")
-                        else:
-                            task.log_info(f"_hand_cards: 卡牌「{c['name']}」 left_x={c['left_x']:.4f} 基于「{prev_c['name']}」(key={prev_c['key']}) offset={offset:.2f} → 推算={approx_key}超出1-9，不分配")
-                        break
-    elif len(cards) == 1:
-        if cards[0]["key"] is None:
-            cards[0]["key"] = "1"
-            task.log_info(f"_hand_cards: 单张卡牌，分配按键1")
-
-    task.log_info(f"_hand_cards: 识别到 {len(cards)} 张手牌: {[(c['name'], c['key']) for c in cards]}")
+    for index, name_box in enumerate(card_names, 1):
+        key = "0" if index == 10 else str(index)
+        cards.append(
+            {
+                "name": name_box.name.strip(),
+                "key": key,
+                "x": (name_box.x + name_box.width / 2) / task.width,
+                "left_x": name_box.x / task.width,
+                "cost": (
+                    _lookup_card_cost(name_box.name.strip())
+                    if _lookup_card_cost(name_box.name.strip()) is not None
+                    else (
+                        getattr(name_box, "card_cost", None)
+                        if getattr(name_box, "card_cost", None) is not None
+                        else _hand_card_cost(task, name_box)
+                    )
+                ),
+            }
+        )
+    task.log_info(
+        f"_hand_cards: 识别到 {len(cards)} 张手牌: "
+        f"{[(c['name'], c['key'], c['cost']) for c in cards]}"
+    )
     return cards
 
 
-def _try_all_card_keys(task: TriggerTask, count):
-    """从当前手牌数向下尝试所有手牌按键，兜底处理按键漏识别或识别错误。
-    手牌数为10时先发送0（对应第10张牌），再从9发送到1。"""
-    task.log_info(f"_try_all_card_keys: 手牌数={count}")
-    if count == 10:
-        task.log_info("手牌数为10，先发送按键0")
-        task.send_key("0")
-        task.sleep(0.5)
+# 金平糖助手实测得分表（123 条样本 / 34 张卡，2026-12-05 采样）
+_SCORE_OVERRIDES = {
+    "拍照时间": 999998,
+    "恐惧": 199998,
+    "基尔肯的神眷者": 100199,
+    "点心时间": 100099,
+    "量子种子": 100099,
+    "制压准备": 100099,
+    "创造生成物": 99999,
+    "污染孢子": 99999,
+    "明灭剑": 99999,
+    "节奏": 263,
+    "形象凝聚": 200,
+    "剑之共鸣": 200,
+    "循环之刃": 200,
+    "光之剑路": 200,
+    "锚": 168,
+    "冰霜碎片": 160,
+    "黑暗斩击": 160,
+    "冰壁": 150,
+    "聚光灯": 140,
+    "安可": 120,
+    "展开屏障": 119,
+    "寒霜盾": 100,
+    "寒霜盾牌": 100,
+    "剑击": 100,
+    "片鳞明": 84,
+    "片鳞暗": 84,
+    "暗黑之刃": 80,
+    "粉丝福利": 60,
+    "物质再生": 5,
+}
+
+_GENERATE_KEYWORDS = ("生成", "创造", "召唤", "放置", "明灭")
+_HEAL_KEYWORDS = ("治", "恢复", "护盾", "防御", "格挡")
+_BUFF_KEYWORDS = ("增益", "提升", "增加", "回复费用", "抽", "移动至手牌")
+
+_CARD_EFFECT_MAP = None
+
+
+def _card_effect_map():
+    """卡名 → 效果文本（来自 gk_cards.json，只加载一次）。"""
+    global _CARD_EFFECT_MAP
+    if _CARD_EFFECT_MAP is not None:
+        return _CARD_EFFECT_MAP
+    import json
+    import os
+
+    mapping = {}
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gk_cards.json")
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        for card in data.get("cards") or []:
+            name = str(card.get("name") or "").strip()
+            effect = str(card.get("effect") or "").strip()
+            if name and effect:
+                mapping.setdefault(name, effect)
+    except Exception:
+        mapping = {}
+    _CARD_EFFECT_MAP = mapping
+    return mapping
+
+
+def _read_hp_percent(task: TriggerTask):
+    """读取队伍血量百分比（读不到返回 1.0）。"""
+    for box in task.all_texts:
+        text = str(box.name or "")
+        match = re.search(r"(\d+)\s*/\s*(\d+)", text)
+        if not match:
+            continue
+        cx = (box.x + box.width / 2) / task.width
+        cy = (box.y + box.height / 2) / task.height
+        if cy > 0.12 and cx > 0.40:
+            continue
+        current, total = int(match.group(1)), int(match.group(2))
+        if total > 0 and 0 <= current <= total:
+            return current / total
+    return 1.0
+
+
+def _score_card(name, effect, hp_percent, hp_weight=0.3):
+    """给单张卡打分：优先用实测表，否则按效果文本估算。"""
+    key = _normalize_card_name(name)
+    for known, score in _SCORE_OVERRIDES.items():
+        if _normalize_card_name(known) == key:
+            return float(score)
+    text = effect or ""
+    if any(word in name or word in text for word in _GENERATE_KEYWORDS):
+        return 100000.0
+    percents = [int(value) for value in re.findall(r"(\d+)%", text)]
+    base = max(percents) if percents else 50
+    if any(word in text for word in _HEAL_KEYWORDS):
+        return base * (1 + hp_weight * (1 - hp_percent))
+    if any(word in text for word in _BUFF_KEYWORDS):
+        return max(base, 100)
+    return float(base)
+
+
+def _try_all_card_keys(task: TriggerTask, count, right_to_left=True, keys=None):
+    """分批尝试手牌按键兜底出牌。
+
+    每帧最多试 3 个键，然后回主循环重新识别手牌；同一回合内已试过的键不再重复，
+    手牌数变化（出牌成功/新回合）时自动重置。
+    right_to_left=True 时从右往左（手牌数→1），否则从左往右（1→手牌数）。
+    keys 不为空时只按这些键尝试（用于跳过 EP 不够的卡）。
+    """
+    if keys is None:
+        if not count or count <= 0:
+            return False
+        keys = ["0" if index == 10 else str(index) for index in range(count, 0, -1)]
+        if not right_to_left:
+            keys.reverse()
+    keys = [str(key) for key in keys]
+    if not keys:
+        return False
+
+    tried = getattr(task, "_fallback_tried_keys", None)
+    if not isinstance(tried, set):
+        tried = set()
+    remaining = [key for key in keys if key not in tried]
+    if not remaining:
+        tried = set()
+        remaining = list(keys)
+
+    # 每帧只出 1 张：EP 是本帧读的，连按多张会超出剩余行动点
+    batch = remaining[:1]
+    task.log_info(
+        f"_try_all_card_keys: 手牌数={count}，方向={'从右往左' if right_to_left else '从左往右'}，"
+        f"本帧尝试 {batch}"
+    )
+    delay = float(_get_config_value(task, "出牌延迟", 0.5) or 0.5)
+    for key in batch:
+        task.send_key(key)
+        task.sleep(delay)
         task.send_key("enter")
-        task.sleep(1)
-        start = 9
-    else:
-        start = min(count, 9)
-    task.log_info(f"_try_all_card_keys: 发送按键 {start} 到 1")
-    for index in range(start, 0, -1):
-        task.send_key(str(index))
-        task.sleep(0.5)
-        task.send_key("enter")
-        task.sleep(1)
+        task.sleep(delay * 1.5)
+        tried.add(key)
+    task._fallback_tried_keys = set() if len(tried) >= len(keys) else tried
+    return True
 
 
 def _read_hand_count(task: TriggerTask):
@@ -470,6 +697,48 @@ def handle_battle_page(task: TriggerTask):
         task.log_info("未检测到finishturn特征，return True等待下一帧")
         return True
 
+    # 行动点不足：说明刚按的卡费用超过剩余 EP
+    if any(
+        ("行动点" in str(getattr(b, "name", "")))
+        or ("点不足" in str(getattr(b, "name", "")))
+        for b in task.all_texts
+    ):
+        warn_count = getattr(task, "_action_point_warn_count", 0) + 1
+        task._action_point_warn_count = warn_count
+        task._fallback_tried_keys = set()
+        if warn_count >= 3:
+            task.log_info("连续出现「行动点不足」，结束本回合")
+            task._action_point_warn_count = 0
+            task.send_key("e")
+            task.sleep(1)
+        else:
+            task.log_info(f"检测到「行动点不足」（第{warn_count}次），重新识别手牌再出")
+            task.sleep(0.5)
+        return True
+    task._action_point_warn_count = 0
+
+    # 手牌数变化说明出牌成功或进入新回合，重置兜底进度
+    if getattr(task, "_last_hand_count", None) != hand_count:
+        task._last_hand_count = hand_count
+        task._fallback_tried_keys = set()
+        task._unplayable_keys = set()
+
+    # 上一帧按了某张卡但手牌数没变 → 判定这张卡打不出去，本回合跳过
+    last_key = getattr(task, "_last_play_key", None)
+    last_count = getattr(task, "_last_play_hand_count", None)
+    if last_key is not None and last_count is not None and hand_count == last_count:
+        unplayable = getattr(task, "_unplayable_keys", None)
+        if not isinstance(unplayable, set):
+            unplayable = set()
+        if last_key not in unplayable:
+            unplayable.add(last_key)
+            task.log_info(
+                f"按键 {last_key} 打出后手牌数没变（{hand_count}），本回合跳过这张卡"
+            )
+        task._unplayable_keys = unplayable
+    task._last_play_key = None
+    task._last_play_hand_count = None
+
     card_names = _hand_card_names(task)
     cards = _hand_cards(task)
 
@@ -482,43 +751,114 @@ def handle_battle_page(task: TriggerTask):
 
         # 检查"出牌优先级"配置
         play_priority = _get_config_value(task, "出牌优先级", [])
-        if play_priority and cards:
-            for pri_name in play_priority:
-                matched = next((c for c in cards if pri_name and (pri_name in c["name"] or c["name"] in pri_name) and c["key"] is not None), None)
-                if matched:
-                    # 检测当前匹配到的卡牌是否与上次尝试打出的是同一张且仍在手牌中
-                    if task._last_attempted_card == matched["name"]:
-                        task._play_stuck_count += 1
-                        task.log_info(f"卡牌「{matched['name']}」连续{task._play_stuck_count + 1}次尝试未出掉")
-                        if task._play_stuck_count >= 3:
-                            task.log_info(f"卡牌「{matched['name']}」连续3次未出掉，执行兜底出牌")
-                            task._last_attempted_card = None
-                            task._play_stuck_count = 0
-                            _try_all_card_keys(task, hand_count)
-                            return True
-                    else:
-                        task._last_attempted_card = matched["name"]
-                        task._play_stuck_count = 0
+        right_to_left = bool(_get_config_value(task, "从右往左出牌", True))
+        unplayable_keys = getattr(task, "_unplayable_keys", set())
+        playable = [
+            c for c in cards
+            if c.get("key") is not None and c.get("key") not in unplayable_keys
+        ]
+        if not playable:
+            task.log_info("所有手牌都打不出去，结束回合")
+            task.send_key("e")
+            task.sleep(1)
+            return True
+        # EP 不足的卡打不出去，先过滤掉，避免反复按键卡住
+        ep = _read_ep(task)
+        if ep is not None:
+            affordable = []
+            for card in playable:
+                cost = card.get("cost")
+                if cost is not None and cost > ep:
+                    task.log_info(
+                        f"EP={ep} 不足以打出「{card['name']}」(费用{cost})，跳过"
+                    )
+                    continue
+                affordable.append(card)
+            if affordable:
+                playable = affordable
+            else:
+                task.log_info(f"EP={ep} 所有手牌费用都不够，直接结束回合")
+                task.send_key("e")
+                task.sleep(1)
+                return True
+        # 出牌策略：评分模式（仿金平糖）/ 优先级模式
+        strategy = str(_get_config_value(task, "出牌策略", "优先级模式") or "")
+        if "评分" in strategy:
+            hp_percent = _read_hp_percent(task)
+            hp_weight = float(_get_config_value(task, "评分血量权重", 0.3) or 0.3)
+            effect_map = _card_effect_map()
+            scored = []
+            for card in playable:
+                effect = effect_map.get(card["name"], "")
+                score = _score_card(card["name"], effect, hp_percent, hp_weight)
+                scored.append((score, card))
+            scored.sort(key=lambda item: -item[0])
+            if scored:
+                score, best_card = scored[0]
+                task.log_info(
+                    f"评分模式: 候选{[(c['name'], round(s, 1)) for s, c in scored[:4]]}"
+                    f" → 选择「{best_card['name']}」(得分{score:.1f})"
+                )
+                delay = float(_get_config_value(task, "出牌延迟", 0.5) or 0.5)
+                task.send_key(best_card["key"])
+                task._last_play_key = best_card["key"]
+                task._last_play_hand_count = hand_count
+                task.sleep(delay)
+                task.send_key("enter")
+                task.sleep(delay * 1.5)
+                return True
+            task.log_info("评分模式: 没有可出的牌，结束回合")
+            task.send_key("e")
+            task.sleep(1)
+            return True
 
-                    task.log_info(f"出牌优先级匹配: 卡牌「{matched['name']}」→ 按键 {matched['key']}")
-                    task.send_key(matched['key'])
-                    task.sleep(1)
-                    task.send_key("enter")
-                    task.sleep(2)
-                    if "极光" in matched["name"]:
-                        task.log_info(f"卡牌「{matched['name']}」包含极光，额外等待2秒")
-                        task.sleep(2)
-                    elif "万众英雄" in matched["name"]:
-                        task.log_info(f"卡牌「{matched['name']}」包含万众英雄，额外等待2秒")
-                        task.sleep(2)
+        matched = _match_priority_card(playable, play_priority)[1] if (play_priority and playable) else None
+        if matched:
+            # 检测当前匹配到的卡牌是否与上次尝试打出的是同一张且仍在手牌中
+            if task._last_attempted_card == matched["name"]:
+                task._play_stuck_count += 1
+                task.log_info(f"卡牌「{matched['name']}」连续{task._play_stuck_count + 1}次尝试未出掉")
+                if task._play_stuck_count >= 3:
+                    task.log_info(f"卡牌「{matched['name']}」连续3次未出掉，执行兜底出牌")
+                    task._last_attempted_card = None
+                    task._play_stuck_count = 0
+                    _try_all_card_keys(
+                        task,
+                        hand_count,
+                        right_to_left=right_to_left,
+                        keys=[c["key"] for c in playable],
+                    )
                     return True
+            else:
+                task._last_attempted_card = matched["name"]
+                task._play_stuck_count = 0
+
+            task.log_info(f"出牌优先级匹配: 卡牌「{matched['name']}」→ 按键 {matched['key']}")
+            delay = float(_get_config_value(task, "出牌延迟", 0.5) or 0.5)
+            task.send_key(matched["key"])
+            task._last_play_key = matched["key"]
+            task._last_play_hand_count = hand_count
+            task.sleep(delay)
+            task.send_key("enter")
+            task.sleep(delay * 1.5)
+            if "极光" in matched["name"]:
+                task.log_info(f"卡牌「{matched['name']}」包含极光，额外等待")
+                task.sleep(delay * 2)
+            elif "万众英雄" in matched["name"]:
+                task.log_info(f"卡牌「{matched['name']}」包含万众英雄，额外等待")
+                task.sleep(delay * 2)
+            return True
 
         # 未命中出牌优先级，重置卡手状态
         task._last_attempted_card = None
         task._play_stuck_count = 0
-        # 兜底从大到小出牌
-        task.log_info(f"未命中出牌优先级，按当前手牌数{hand_count}从大到小兜底出牌")
-        _try_all_card_keys(task, hand_count)
+        task.log_info(f"未命中出牌优先级，按当前手牌数{hand_count}兜底出牌")
+        _try_all_card_keys(
+            task,
+            hand_count,
+            right_to_left=right_to_left,
+            keys=[c["key"] for c in playable] or None,
+        )
         return True
     else:
         finishturn_box = task.box_of_screen(0.844, 0.782, 0.998, 0.990)
