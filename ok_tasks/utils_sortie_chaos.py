@@ -101,12 +101,15 @@ def init_sortie_state(task: TriggerTask):
     if not isinstance(defaults, dict):
         return
     chaos_cfg = read_chaos_config()
+    # 这些选项直接采用卡厄斯模式的值（写入出击模式配置，界面也显示同一份）
     for key in SHARED_CONFIG_KEYS:
-        if key in defaults:
+        if not (isinstance(chaos_cfg, dict) and key in chaos_cfg):
             continue
+        value = chaos_cfg[key]
+        defaults[key] = value
         try:
-            if isinstance(chaos_cfg, dict) and key in chaos_cfg:
-                defaults[key] = chaos_cfg[key]
+            if getattr(task, "config", None) is not None and task.config.get(key) != value:
+                task.config[key] = value
         except Exception:
             continue
 
