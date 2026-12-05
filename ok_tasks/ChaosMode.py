@@ -114,6 +114,7 @@ class ChaosMode(TriggerTask):
         self.default_config['复制卡牌列表'] = ["展开极光", "剑雨", "缕光芒", "一缕光芒", "万众英雄"]
         self.default_config['需要冥想的卡牌'] = ["剑雨", "展开极光"]
         self.default_config['多少信用点以上冥想'] = 300
+        self.default_config['休息回血血量阈值'] = 65
         self.default_config['多少信用点以上在商店删卡'] = 300
         self.default_config['商店删卡价格'] = 100
         self.default_config['商店刷新信用点阈值'] = 300
@@ -230,6 +231,9 @@ class ChaosMode(TriggerTask):
         )
         self.config_description['需要冥想的卡牌'] = (
             "需要改效果/加工记忆的卡牌。"
+        )
+        self.config_description['休息回血血量阈值'] = (
+            "血量低于该百分比时才使用休息回血；高于该值优先冥想或继续前进。"
         )
         self.config_description['多少信用点以上冥想'] = (
             "信用点大于等于该值时才花钱加工/冥想。"

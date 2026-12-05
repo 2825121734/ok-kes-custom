@@ -5474,16 +5474,29 @@ def handle_rest(task: TriggerTask):
             f"冥想费用={meditation_cost}"
         )
 
+    hp_percent = _get_current_hp_percent(task)
+    try:
+        rest_hp_threshold = int(_get_config_value(task, "休息回血血量阈值", 65))
+    except (TypeError, ValueError):
+        rest_hp_threshold = 65
+    if hp_percent is False:
+        hp_low = True
+    else:
+        hp_low = hp_percent < rest_hp_threshold
+
     if can_rest and can_meditate:
-        hp_percent = _get_current_hp_percent(task)
-        choose_rest = hp_percent is not False and hp_percent < 50
+        choose_rest = hp_low
         task.log_info(
             f"休息与冥想均可用，当前血量="
             f"{hp_percent if hp_percent is not False else '未识别'}%，"
-            f"选择{'休息' if choose_rest else '冥想'}"
+            f"阈值={rest_hp_threshold}%，选择{'休息' if choose_rest else '冥想'}"
         )
     else:
-        choose_rest = can_rest
+        choose_rest = can_rest and hp_low
+        if can_rest and not hp_low:
+            task.log_info(
+                f"当前血量={hp_percent}%不低于阈值{rest_hp_threshold}%，不休息回血"
+            )
 
     if choose_rest:
         task.log_info("检测到休息界面，点击休息")
