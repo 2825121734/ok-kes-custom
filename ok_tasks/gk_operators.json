@@ -1,0 +1,459 @@
+{
+  "build": "2026-11-22",
+  "source": "游戏本体角色表（名称）+ gamekee 立绘（辅助）；wiki_name/aliases 保留旧译名，供旧配置与搜索",
+  "operators": [
+    {
+      "name": "布蕾兹贝尔",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/10/10/39916227mwaai2td.png",
+      "content_id": 728374,
+      "id": 228418,
+      "game_id": "30136",
+      "wiki_name": "布蕾兹贝尔"
+    },
+    {
+      "name": "罗丝薇瑟",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/9/21/20906118mvhr6np1.png",
+      "content_id": 724743,
+      "id": 227301,
+      "game_id": "30134",
+      "wiki_name": "罗丝薇瑟",
+      "aliases": [
+        "罗斯薇瑟"
+      ]
+    },
+    {
+      "name": "安妮卡",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/8/30/64078741munszfw7.png",
+      "content_id": 722673,
+      "id": 226295,
+      "game_id": "1012",
+      "wiki_name": "安妮卡",
+      "aliases": [
+        "阿尼卡"
+      ]
+    },
+    {
+      "name": "奥尔加",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/8/15/50357461mu2ge662.png",
+      "content_id": 720369,
+      "id": 224699,
+      "game_id": "30117",
+      "wiki_name": "奥尔加",
+      "aliases": [
+        "奥尔嘉"
+      ]
+    },
+    {
+      "name": "阿拉贝拉",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/7/12/08265020mspizobt.png",
+      "content_id": 716291,
+      "id": 220806,
+      "game_id": "30115",
+      "wiki_name": "阿拉贝拉",
+      "aliases": [
+        "艾拉贝拉"
+      ]
+    },
+    {
+      "name": "希露德",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/6/29/08031856ms5w5spz.png",
+      "content_id": 714408,
+      "id": 219924,
+      "game_id": "30113",
+      "wiki_name": "希露德",
+      "aliases": [
+        "希尔德"
+      ]
+    },
+    {
+      "name": "泰妮布里雅",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/5/17/10034431mqhtzf69.png",
+      "content_id": 709139,
+      "id": 217488,
+      "game_id": "1069",
+      "wiki_name": "泰妮布里雅"
+    },
+    {
+      "name": "绯",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/50388/157597/2026/4/28/1779937415321_1779937387241_8jq1aptpl8_955oue05pv.png",
+      "content_id": 706533,
+      "id": 216804,
+      "game_id": "30048",
+      "wiki_name": "绯",
+      "aliases": [
+        "菲"
+      ]
+    },
+    {
+      "name": "阿黛尔海特",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/50388/157597/2026/4/27/1779864515887_1779863927962_h224rirbl9_9f24w63bdy.png",
+      "content_id": 706450,
+      "id": 216785,
+      "game_id": "1055",
+      "wiki_name": "阿黛海特",
+      "aliases": [
+        "阿黛海特"
+      ]
+    },
+    {
+      "name": "海德玛丽",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/6/2/66381721mr2uxpvp.png",
+      "content_id": 703467,
+      "id": 214030,
+      "game_id": "30093",
+      "wiki_name": "海德玛丽"
+    },
+    {
+      "name": "黛安娜",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/157597/2026/3/8/853159.png",
+      "content_id": 701006,
+      "id": 213029,
+      "game_id": "1061",
+      "wiki_name": "黛安娜"
+    },
+    {
+      "name": "莉妲",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/8/15/90436405mu2gektv.png",
+      "content_id": 698142,
+      "id": 211071,
+      "game_id": "30097",
+      "wiki_name": "丽塔",
+      "aliases": [
+        "丽塔"
+      ]
+    },
+    {
+      "name": "蒂菲拉",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/391271/2026/1/25/934647.png",
+      "content_id": 694564,
+      "id": 207470,
+      "game_id": "30084",
+      "wiki_name": "蒂菲拉"
+    },
+    {
+      "name": "九",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/8/15/43570032mu2gefug.png",
+      "content_id": 692595,
+      "id": 204639,
+      "game_id": "30047",
+      "wiki_name": "奈音",
+      "aliases": [
+        "奈音"
+      ]
+    },
+    {
+      "name": "娜嘉",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/157597/2026/0/14/437119.png",
+      "content_id": 689707,
+      "id": 203179,
+      "game_id": "1052",
+      "wiki_name": "娜嘉"
+    },
+    {
+      "name": "赛雷妮尔",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/pro/50388/images/w_195/h_300/157597/2026/8/15/88390961mu2gecxu.png",
+      "content_id": 687238,
+      "id": 201374,
+      "game_id": "30075",
+      "wiki_name": "赛雷妮尔",
+      "aliases": [
+        "赛雷尼尔"
+      ]
+    },
+    {
+      "name": "千鹤",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/4408/2025/11/3/486560.png",
+      "content_id": 684630,
+      "id": 199239,
+      "game_id": "1060",
+      "wiki_name": "千鹤"
+    },
+    {
+      "name": "友纪",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/319144.png",
+      "content_id": 682951,
+      "id": 197855,
+      "game_id": "1057",
+      "wiki_name": "友纪"
+    },
+    {
+      "name": "小春",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/235682.png",
+      "content_id": 680743,
+      "id": 196768,
+      "game_id": "1062",
+      "wiki_name": "小春"
+    },
+    {
+      "name": "凛",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/632844.png",
+      "content_id": 677585,
+      "id": 194744,
+      "game_id": "1018",
+      "wiki_name": "琳",
+      "aliases": [
+        "琳"
+      ]
+    },
+    {
+      "name": "卢克",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/496049.png",
+      "content_id": 677687,
+      "id": 194781,
+      "game_id": "1004",
+      "wiki_name": "路克",
+      "aliases": [
+        "路克"
+      ]
+    },
+    {
+      "name": "卡利佩",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/734910.png",
+      "content_id": 677691,
+      "id": 194782,
+      "game_id": "1008",
+      "wiki_name": "卡莉佩",
+      "aliases": [
+        "卡莉佩"
+      ]
+    },
+    {
+      "name": "麦格纳",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/952926.png",
+      "content_id": 677694,
+      "id": 194783,
+      "game_id": "1010",
+      "wiki_name": "麦格纳"
+    },
+    {
+      "name": "奥莱娅",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/365504.png",
+      "content_id": 677684,
+      "id": 194784,
+      "game_id": "1024",
+      "wiki_name": "奥尔莱亚",
+      "aliases": [
+        "奥尔莱亚"
+      ]
+    },
+    {
+      "name": "梅铃",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/77013.png",
+      "content_id": 677689,
+      "id": 194785,
+      "game_id": "1027",
+      "wiki_name": "梅铃"
+    },
+    {
+      "name": "维罗妮卡",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/857704.png",
+      "content_id": 677692,
+      "id": 194786,
+      "game_id": "1033",
+      "wiki_name": "维若妮卡",
+      "aliases": [
+        "维若妮卡"
+      ]
+    },
+    {
+      "name": "蕾诺娅",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/743697.png",
+      "content_id": 677696,
+      "id": 194787,
+      "game_id": "1041",
+      "wiki_name": "蕾欧娜",
+      "aliases": [
+        "蕾欧娜"
+      ]
+    },
+    {
+      "name": "雨果",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/908529.png",
+      "content_id": 677698,
+      "id": 194788,
+      "game_id": "1043",
+      "wiki_name": "雨果"
+    },
+    {
+      "name": "凯隆",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/30138.png",
+      "content_id": 677713,
+      "id": 194789,
+      "game_id": "1064",
+      "wiki_name": "凯隆"
+    },
+    {
+      "name": "尼娅",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/157597/2026/3/16/646570.png",
+      "content_id": 677721,
+      "id": 194790,
+      "game_id": "1003",
+      "wiki_name": "妮雅",
+      "aliases": [
+        "妮雅"
+      ]
+    },
+    {
+      "name": "赛琳娜",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/927959.png",
+      "content_id": 677728,
+      "id": 194791,
+      "game_id": "1005",
+      "wiki_name": "席琳娜",
+      "aliases": [
+        "席琳娜"
+      ]
+    },
+    {
+      "name": "特莱莎",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/940877.png",
+      "content_id": 677697,
+      "id": 194792,
+      "game_id": "1009",
+      "wiki_name": "德蕾莎",
+      "aliases": [
+        "德蕾莎"
+      ]
+    },
+    {
+      "name": "艾米尔",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/264028.png",
+      "content_id": 677704,
+      "id": 194793,
+      "game_id": "1017",
+      "wiki_name": "艾美",
+      "aliases": [
+        "艾美"
+      ]
+    },
+    {
+      "name": "卢卡斯",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/417114.png",
+      "content_id": 677707,
+      "id": 194794,
+      "game_id": "1021",
+      "wiki_name": "卢卡斯"
+    },
+    {
+      "name": "玛丽贝儿",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/503629.png",
+      "content_id": 677709,
+      "id": 194795,
+      "game_id": "1028",
+      "wiki_name": "玛丽贝尔",
+      "aliases": [
+        "玛丽贝尔",
+        "玛莉贝尔"
+      ]
+    },
+    {
+      "name": "米卡",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/491873.png",
+      "content_id": 677735,
+      "id": 194796,
+      "game_id": "1039",
+      "wiki_name": "米卡"
+    },
+    {
+      "name": "贝丽尔",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/973076.png",
+      "content_id": 677739,
+      "id": 194797,
+      "game_id": "1040",
+      "wiki_name": "百丽儿",
+      "aliases": [
+        "百丽儿"
+      ]
+    },
+    {
+      "name": "卡修斯",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/240349.png",
+      "content_id": 677742,
+      "id": 194798,
+      "game_id": "1049",
+      "wiki_name": "凯西乌斯",
+      "aliases": [
+        "凯西乌斯"
+      ]
+    },
+    {
+      "name": "欧文",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/744551.png",
+      "content_id": 677710,
+      "id": 194799,
+      "game_id": "1050",
+      "wiki_name": "欧文"
+    },
+    {
+      "name": "蕾伊",
+      "image": "https://cdnimg-v2.gamekee.com/wiki2.0/images/w_195/h_300/50388/236746/2025/11/2/826708.png",
+      "content_id": 677715,
+      "id": 194800,
+      "game_id": "1056",
+      "wiki_name": "蕾伊"
+    },
+    {
+      "name": "卡尔",
+      "game_id": "1015",
+      "id": "1015",
+      "image": "",
+      "aliases": [],
+      "added": "game:gameres",
+      "wiki_name": "卡尔"
+    },
+    {
+      "name": "弥莉亚",
+      "game_id": "1007",
+      "id": "1007",
+      "image": "",
+      "aliases": [],
+      "added": "game:gameres",
+      "wiki_name": "弥莉亚"
+    },
+    {
+      "name": "莎拉",
+      "game_id": "1020",
+      "id": "1020",
+      "image": "",
+      "aliases": [],
+      "added": "game:gameres",
+      "wiki_name": "莎拉"
+    },
+    {
+      "name": "萝茜",
+      "game_id": "1030",
+      "id": "1030",
+      "image": "",
+      "aliases": [],
+      "added": "game:gameres",
+      "wiki_name": "萝茜"
+    },
+    {
+      "name": "诺诺",
+      "game_id": "1071",
+      "id": "1071",
+      "image": "",
+      "aliases": [],
+      "added": "game:gameres",
+      "wiki_name": "诺诺"
+    },
+    {
+      "name": "路易斯",
+      "game_id": "30039",
+      "id": "30039",
+      "image": "",
+      "aliases": [],
+      "added": "game:gameres",
+      "wiki_name": "路易斯"
+    },
+    {
+      "name": "露希",
+      "game_id": "30036",
+      "id": "30036",
+      "image": "",
+      "aliases": [],
+      "added": "game:gameres",
+      "wiki_name": "露希"
+    }
+  ]
+}

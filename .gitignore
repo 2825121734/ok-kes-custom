@@ -1,0 +1,13 @@
+﻿__pycache__/
+*.pyc
+*.pyo
+logs/
+configs/
+missing_icons/
+assets/item_icons/
+gk_cache/
+czn_deckcode/
+*.log
+*.pkl
+.DS_Store
+Thumbs.db
