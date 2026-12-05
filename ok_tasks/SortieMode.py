@@ -1,7 +1,6 @@
 from ok import TriggerTask, og
 
 import utils_sortie
-import utils_sortie_chaos
 from config_io import (
     make_export_callback,
     make_import_callback,
@@ -82,6 +81,23 @@ class SortieMode(TriggerTask):
             },
             '第几层boss前自动暂停': {'type': 'drop_down', 'options': ['不暂停', '1', '2', '3']},
         }
+        # 出击模式：卡牌/装备列表改用图标选择器（和卡厄斯模式一致）
+        for card_key in (
+            '出牌优先级',
+            '获得卡牌优先级',
+            '移除卡牌列表',
+            '复制卡牌列表',
+            '闪光卡牌列表',
+            '丢弃卡牌优先级',
+            '卡牌奖励优先级',
+        ):
+            self.config_type[card_key] = {'type': 'item_select', 'kind': 'card'}
+        for equip_key in (
+            '装备1号位优先级',
+            '装备2号位优先级',
+            '装备3号位优先级',
+        ):
+            self.config_type[equip_key] = {'type': 'item_select', 'kind': 'equip'}
         self.config_description['游戏语言'] = "国际服请设置为繁体中文"
         self.config_description['商店刷新信用点阈值'] = (
             "德朗商店免费刷新次数用完后，仅当信用点大于该值且足够支付刷新价格时才付费刷新。"
@@ -90,10 +106,6 @@ class SortieMode(TriggerTask):
     def load_config(self):
         migrate_game_language_config_file(self)
         super().load_config()
-        try:
-            utils_sortie_chaos.init_sortie_state(self)
-        except Exception:
-            pass
 
     def enable(self):
         """开启出击模式时自动禁用卡厄思模式，重置状态并迁移配置。"""
@@ -103,10 +115,6 @@ class SortieMode(TriggerTask):
             chaos.disable()
         reset_all_status(self)
         _migrate_route_boss_to_elite(self)
-        try:
-            utils_sortie_chaos.init_sortie_state(self)
-        except Exception:
-            pass
         super().enable()
 
     def _check_upload_if_needed(self):
@@ -118,10 +126,6 @@ class SortieMode(TriggerTask):
     def run(self):
         self.all_texts = _simplify_texts(self.ocr())
         for handle_page in utils_sortie.PAGE_HANDLERS:
-            if handle_page(self):
-                return
-        # 追加卡厄思模式的定制处理器（新场地图标/记忆加工/创伤中心/删档等）
-        for handle_page in utils_sortie_chaos.EXTRA_HANDLERS:
             if handle_page(self):
                 return
         # 帧末尾检查是否需要上传配置
