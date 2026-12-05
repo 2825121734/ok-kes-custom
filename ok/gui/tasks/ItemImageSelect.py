@@ -195,6 +195,9 @@ class ItemPickerDialog(QDialog):
         self.selected = list(selected_names)
         self._cards = []
         self._entries_all = list(entries)
+        entry_names = {name for name, _ in self._entries_all}
+        # 已选中但图库里没有的卡（旧值/错别字/无图标）：单独列出，允许取消
+        self._unknown = [name for name in self.selected if name not in entry_names]
         self._entries = list(entries)
         self._category_map = category_map or {}
         self._category = "全部"
@@ -261,7 +264,9 @@ class ItemPickerDialog(QDialog):
                 widget.deleteLater()
         self._cards = []
         columns = 7
-        visible = self._entries[: self._visible_limit]
+        visible = list(self._entries[: self._visible_limit])
+        for name in self._unknown:
+            visible.append((name, ""))
         for name, path in visible:
             card = ItemCard(name, path, name in self.selected, self._toggle)
             self.grid.addWidget(card, 0, 0)
@@ -301,6 +306,8 @@ class ItemPickerDialog(QDialog):
             card.set_checked(False)
             if card.name in self.selected:
                 self.selected.remove(card.name)
+            if card.name in self._unknown:
+                self._unknown.remove(card.name)
         else:
             card.set_checked(True)
             if card.name not in self.selected:
