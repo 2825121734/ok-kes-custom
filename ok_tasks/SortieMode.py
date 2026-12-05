@@ -1,6 +1,7 @@
 from ok import TriggerTask, og
 
 import utils_sortie
+import utils_sortie_chaos
 from config_io import (
     make_export_callback,
     make_import_callback,
@@ -89,6 +90,10 @@ class SortieMode(TriggerTask):
     def load_config(self):
         migrate_game_language_config_file(self)
         super().load_config()
+        try:
+            utils_sortie_chaos.init_sortie_state(self)
+        except Exception:
+            pass
 
     def enable(self):
         """开启出击模式时自动禁用卡厄思模式，重置状态并迁移配置。"""
@@ -98,6 +103,10 @@ class SortieMode(TriggerTask):
             chaos.disable()
         reset_all_status(self)
         _migrate_route_boss_to_elite(self)
+        try:
+            utils_sortie_chaos.init_sortie_state(self)
+        except Exception:
+            pass
         super().enable()
 
     def _check_upload_if_needed(self):
@@ -109,6 +118,10 @@ class SortieMode(TriggerTask):
     def run(self):
         self.all_texts = _simplify_texts(self.ocr())
         for handle_page in utils_sortie.PAGE_HANDLERS:
+            if handle_page(self):
+                return
+        # 追加卡厄思模式的定制处理器（新场地图标/记忆加工/创伤中心/删档等）
+        for handle_page in utils_sortie_chaos.EXTRA_HANDLERS:
             if handle_page(self):
                 return
         # 帧末尾检查是否需要上传配置

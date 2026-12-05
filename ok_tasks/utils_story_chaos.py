@@ -109,8 +109,15 @@ def init_story_state(task: TriggerTask):
     # _get_config_value 会先查 task.config、再查 default_config，于是卡厄思
     # 的卡牌优先级/任务优先级等配置在剧情模式里自然生效。纯内存、不写盘。
     try:
-        from ok.util.config import Config
-        chaos_cfg = Config("ChaosMode", {})
+        import json
+        import os
+
+        # 只读读取，避免 Config 构造器用空默认值把卡厄思配置覆盖成 {}
+        path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "..", "configs", "ChaosMode.json"
+        )
+        with open(path, "r", encoding="utf-8") as handle:
+            chaos_cfg = json.load(handle)
         defaults = getattr(task, "default_config", None)
         if isinstance(defaults, dict) and isinstance(chaos_cfg, dict):
             for key, value in chaos_cfg.items():
