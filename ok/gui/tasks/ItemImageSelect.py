@@ -45,6 +45,17 @@ _MEMBER_LIST_KEYS = {
 
 _MEMBER_ORDER_KEYS = _MEMBER_LIST_KEYS | {"卡牌奖励优先级"}
 
+# 出击模式的这些列表：只把出战主战员的卡置顶，不隐藏其它卡
+_SORTIE_ORDER_KEYS = {
+    "出牌优先级",
+    "获得卡牌优先级",
+    "移除卡牌列表",
+    "复制卡牌列表",
+    "闪光卡牌列表",
+    "丢弃卡牌优先级",
+    "卡牌奖励优先级",
+}
+
 
 def _base_card_name(name):
     """卡名归一化：去掉 协作：/契约： 前缀和（强化）等后缀，得到基础卡名。"""
@@ -79,7 +90,12 @@ def _scaled_pixmap(path, height):
     return scaled
 
 
+_PORTRAIT_ROOT = os.path.join(_WORKING_DIR, "ok_tasks", "assets", "portraits")
+
+
 def _icon_folder(kind):
+    if kind == "member":
+        return _PORTRAIT_ROOT
     return os.path.join(_ICON_ROOT, kind)
 
 
@@ -401,7 +417,11 @@ class ItemImageSelect(ConfigLabelAndWidget):
         return value
 
     def _members(self):
-        """当前选中的三名主战员（1/2/3号位），用于过滤卡牌候选。"""
+        """当前选中的主战员，用于过滤/排序卡牌候选。
+
+        卡厄思模式用 刷存档主战员/2号位/3号位 三个字段；
+        出击模式用 出战主战员优先级/主战员优先级 两个列表。
+        """
         members = []
         for key in ("刷存档主战员", "2号位主战员", "3号位主战员"):
             try:
@@ -410,6 +430,21 @@ class ItemImageSelect(ConfigLabelAndWidget):
                 name = ""
             if name and name not in members:
                 members.append(name)
+        if members:
+            return members
+        for key in ("出战主战员优先级", "主战员优先级"):
+            try:
+                value = self.config.get(key)
+            except Exception:
+                value = None
+            if isinstance(value, (list, tuple)):
+                for item in value:
+                    name = str(item or "").strip()
+                    if name and name not in members:
+                        members.append(name)
+            elif isinstance(value, str) and value.strip():
+                if value.strip() not in members:
+                    members.append(value.strip())
         return members
 
     def _member_card_names(self, member):
@@ -436,7 +471,24 @@ class ItemImageSelect(ConfigLabelAndWidget):
         return names
 
     def _picker_entries(self):
-        """这五个卡牌列表只显示已选中三名主战员的卡，并按 1→2→3 号位排序。"""
+        """卡厄思：五个列表只显示三名主战员的卡并排序；出击：只把出战主战员的卡置顶。"""
+        if self.key in _SORTIE_ORDER_KEYS and self.key not in _MEMBER_ORDER_KEYS:
+            ordered = []
+            seen = set()
+            for member in self._members():
+                owned = self._member_card_names(member)
+                if not owned:
+                    continue
+                for name, path in self.entries:
+                    if name in seen:
+                        continue
+                    if _base_card_name(name) in owned:
+                        ordered.append((name, path))
+                        seen.add(name)
+            for name, path in self.entries:
+                if name not in seen:
+                    ordered.append((name, path))
+            return ordered if ordered else self.entries
         if self.key not in _MEMBER_ORDER_KEYS:
             return self.entries
         if self.key not in _MEMBER_LIST_KEYS:

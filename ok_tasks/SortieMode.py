@@ -98,6 +98,12 @@ class SortieMode(TriggerTask):
             '装备3号位优先级',
         ):
             self.config_type[equip_key] = {'type': 'item_select', 'kind': 'equip'}
+        for member_key in (
+            '出战主战员优先级',
+            '主战员优先级',
+            '拉黑主战员',
+        ):
+            self.config_type[member_key] = {'type': 'item_select', 'kind': 'member'}
         self.config_description['游戏语言'] = "国际服请设置为繁体中文"
         self.config_description['商店刷新信用点阈值'] = (
             "德朗商店免费刷新次数用完后，仅当信用点大于该值且足够支付刷新价格时才付费刷新。"
