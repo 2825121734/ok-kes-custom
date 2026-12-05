@@ -5,6 +5,7 @@
 """
 
 import os
+import re
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
@@ -422,6 +423,15 @@ class ItemImageSelect(ConfigLabelAndWidget):
         value = str(item or "").strip()
         if not value:
             return ""
+        # 纯数字（费用/层数被误存）不是卡名，直接丢弃
+        if value.isdigit():
+            return ""
+        # 「0节奏」这类 = 费用+卡名，去掉数字前缀后能对上图库就用卡名
+        prefix_match = re.match(r"^\d+([^\d].*)$", value)
+        if prefix_match:
+            stripped = prefix_match.group(1).strip()
+            if stripped in self._map:
+                value = stripped
         if value in self._map:
             return value
         for separator in ("：", ":"):
